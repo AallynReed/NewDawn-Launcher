@@ -269,9 +269,10 @@ pub fn start(
     info: &ServerInfo,
     signed: &SignedIn,
 ) -> Result<Game, String> {
-    let exe = folder.join(EXE);
+    let name = info.client.as_deref().unwrap_or(EXE);
+    let exe = folder.join(name);
     if !exe.is_file() {
-        return Err(t!("play.is_missing_in", exe = EXE, folder = folder.display()));
+        return Err(t!("play.is_missing_in", exe = name, folder = folder.display()));
     }
     let failed = |error: std::io::Error| t!("play.the_game_could_not_be_started", error);
     fs::create_dir_all(own).map_err(failed)?;
@@ -379,6 +380,7 @@ mod tests {
             bug_reports: false,
             theme: None,
             colours: None,
+            client: None,
             discord_app: None,
             next_build: None,
             news: Vec::new(),
@@ -449,6 +451,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let told = start(dir.path(), dir.path(), &info(None), &signed("a")).err().unwrap();
         assert!(told.contains(EXE));
+        fs::write(dir.path().join(EXE), "").unwrap();
+        let other = ServerInfo { client: Some("client.exe".into()), ..info(None) };
+        let told = start(dir.path(), dir.path(), &other, &signed("a")).err().unwrap();
+        assert!(told.contains("client.exe"));
+        fs::remove_file(dir.path().join(EXE)).unwrap();
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 

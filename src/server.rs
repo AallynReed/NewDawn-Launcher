@@ -58,6 +58,9 @@ pub struct ServerInfo {
     /// it the calendar says.
     #[serde(default)]
     pub theme: Option<String>,
+    /// The program of the game's folder to start; without it the game's own.
+    #[serde(default, deserialize_with = "client")]
+    pub client: Option<String>,
     /// The server's own colours for the launcher.
     #[serde(default, deserialize_with = "colours")]
     pub colours: Option<Colours>,
@@ -118,6 +121,17 @@ fn next_build<'de, D: Deserializer<'de>>(from: D) -> Result<Option<String>, D::E
         |build: &&str| !build.is_empty() && !build.starts_with('.') && build.chars().all(plain);
     let build = serde_json::Value::deserialize(from)?;
     Ok(build.as_str().filter(is_build).map(str::to_owned))
+}
+
+/// Only a program right in the game's folder.
+fn client<'de, D: Deserializer<'de>>(from: D) -> Result<Option<String>, D::Error> {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "-_.".contains(c);
+    let client = serde_json::Value::deserialize(from)?;
+    let fits = |name: &&str| {
+        let stem = name.strip_suffix(".exe").unwrap_or_default();
+        (1..=60).contains(&stem.len()) && !stem.starts_with('.') && stem.chars().all(plain)
+    };
+    Ok(client.as_str().filter(fits).map(str::to_owned))
 }
 
 /// The accent and the main colour that a server picked.
@@ -278,6 +292,7 @@ mod tests {
             bug_reports: false,
             theme: None,
             colours: None,
+            client: None,
             discord_app: None,
             next_build: None,
             news: Vec::new(),
@@ -344,6 +359,11 @@ mod tests {
         assert_eq!(app.as_deref(), Some("123456789012345678"));
         let next = |json: &str| read(&format!(r#","next_build":{json}"#)).next_build;
         assert_eq!(next(r#""LIVE-2-A.3""#).as_deref(), Some("LIVE-2-A.3"));
+        let client = |name: &str| read(&format!(r#","client":"{name}""#)).client;
+        assert_eq!(client("new-client.exe").as_deref(), Some("new-client.exe"));
+        for bad in ["../a.exe", "a/b.exe", ".exe", "cmd", "a.bat", "c:a.exe", ""] {
+            assert_eq!(client(bad), None, "{bad}");
+        }
         let news = read(
             r#","news":[7,{"title":"a","url":"file:///c:/x"},{"title":"b","url":"https://example.org/news/1"}]"#,
         );
