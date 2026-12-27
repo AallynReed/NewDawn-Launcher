@@ -30,6 +30,7 @@ mod rules;
 mod scene;
 mod seasons;
 mod server;
+mod servers;
 mod settings;
 mod share;
 mod shots;

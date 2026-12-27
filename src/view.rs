@@ -19,7 +19,7 @@ use crate::scene::scene;
 use crate::seasons::{self, Pick};
 use crate::settings::{Shade, TextSize};
 use crate::texts;
-use crate::{VERSION, account_view, bug, home, link as asked_link, shots};
+use crate::{VERSION, account_view, bug, home, link as asked_link, servers, shots};
 
 pub type Part<'a> = Element<'a, Message>;
 
@@ -35,6 +35,10 @@ pub fn view(app: &Launcher) -> Part<'_> {
 }
 
 fn page(app: &Launcher) -> Part<'_> {
+    if app.servers.open {
+        let page = container(servers::view(app)).height(Length::Fill).width(Length::Fill);
+        return column![mods_view::tabs(app), page].into();
+    }
     if app.at_home() {
         let page = container(home::view(app)).height(Length::Fill).width(Length::Fill);
         return column![mods_view::tabs(app), page].into();
@@ -578,6 +582,14 @@ fn settings(app: &Launcher) -> Part<'_> {
         .font(look::font());
     let files = app.info.as_ref().is_some_and(|info| info.files.is_some());
     parts = parts.push(files.then(|| reach(ahead, true)));
+    let pings = checkbox(!app.settings.no_ping)
+        .label(t!("servers.show_the_ping"))
+        .on_toggle(Message::Pings)
+        .size(18)
+        .text_size(15)
+        .style(look::check)
+        .font(look::font());
+    parts = parts.push(app.servers.is_there().then(|| reach(pings, true)));
     if let Some(server) = &app.server {
         parts = parts
             .push(column![caption(t!("view.server")), words(server.as_str(), 15.0, look::INK)]);

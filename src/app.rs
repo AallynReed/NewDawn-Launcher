@@ -31,7 +31,8 @@ use crate::settings::{self, Settings, Shade, TextSize};
 use crate::shots::{self, Shots};
 use crate::texts::{self, Language};
 use crate::{
-    VERSION, apart, bug, home, kept, keys, link, look, moving, one, pc, share, update, view,
+    VERSION, apart, bug, home, kept, keys, link, look, moving, one, pc, servers, share, update,
+    view,
 };
 
 /// A sign-in is good for 12 hours on the server; the launcher asks again a little before.
@@ -155,6 +156,9 @@ pub enum Message {
     Mods(mods::Message),
     Link(link::Message),
     Bug(bug::Message),
+    Servers(servers::Message),
+    /// Whether the Servers tab times the way to each server.
+    Pings(bool),
     Home(home::Message),
     CloseSettings,
     ChooseFolder,
@@ -329,6 +333,7 @@ pub struct Launcher {
     pub bug: bug::Page,
     pub mods_open: bool,
     pub home: home::Home,
+    pub servers: servers::Servers,
     pub shots: Shots,
     pub account: account::Page,
     /// The accounts that still have to start, one after the other.
@@ -435,6 +440,7 @@ impl Launcher {
             bug: bug::Page::default(),
             mods_open: false,
             home: home::Home::default(),
+            servers: servers::Servers::new(),
             shots: Shots::default(),
             account: account::Page::default(),
             queue: VecDeque::new(),
@@ -1255,6 +1261,7 @@ impl Launcher {
                 self.crashed = None;
                 self.games.push(game);
                 self.remember();
+                self.note_played();
                 self.say("A game started.");
                 if self.accounts().len() > 1 {
                     return Task::none();
@@ -1262,6 +1269,58 @@ impl Launcher {
                 window::latest().and_then(|id| window::minimize(id, true))
             }
             Err(why) => self.fail(Place::Files, why),
+        }
+    }
+
+    /// Puts the server that is open on top of the servers played last.
+    fn note_played(&mut self) {
+        let (Some(address), Some(info)) = (&self.server, &self.info) else { return };
+        let listed = self.servers.at(address).map(|one| one.id.clone());
+        let one = settings::Saved {
+            id: listed.unwrap_or_default(),
+            address: address.clone(),
+            name: info.name.clone(),
+        };
+        self.settings.played(one);
+        self.save();
+    }
+
+    fn servers_page(&mut self, message: servers::Message) -> Task<Message> {
+        match message {
+            servers::Message::Show => {
+                (self.mods_open, self.shots.open, self.home.open) = (false, false, false);
+                self.account.hide();
+            }
+            servers::Message::Star(one) => {
+                self.settings.star(one);
+                self.save();
+                return Task::none();
+            }
+            servers::Message::Join(one) => {
+                let known = self.settings.servers().contains(&one.address);
+                if one.is_unchecked() && !known {
+                    self.servers.warned = Some(*one);
+                    return Task::none();
+                }
+                return self.join(&one.address);
+            }
+            servers::Message::Anyway(goes) => {
+                let warned = self.servers.warned.take().filter(|_| goes);
+                return warned.map_or_else(Task::none, |one| self.join(&one.address));
+            }
+            _ => {}
+        }
+        let saved = self.servers.needs(&message, &self.settings);
+        self.servers.update(message, &self.agent, saved, !self.settings.no_ping)
+    }
+
+    fn join(&mut self, address: &str) -> Task<Message> {
+        if !self.may_switch() {
+            return Task::none();
+        }
+        match server::address(address) {
+            Ok(address) => self.open_server(&address),
+            Err(why) => self.fail(Place::Server, why),
         }
     }
 
@@ -1427,6 +1486,7 @@ impl Launcher {
         self.mods.leave();
         self.home = home::Home::default();
         (self.mods_open, self.shots.open, self.adding) = (false, false, false);
+        self.servers.open = false;
         self.signing_up = false;
         (self.newer, self.trouble, self.crashed) = (None, None, None);
         (self.mods_of, self.assign) = (None, None);
@@ -1626,6 +1686,10 @@ impl Launcher {
                 self.settings.discord = on;
                 self.save();
             }
+            Message::Pings(on) => {
+                self.settings.no_ping = !on;
+                self.save();
+            }
             Message::Ahead(on) => {
                 self.settings.ahead = on;
                 self.save();
@@ -1696,7 +1760,9 @@ impl Launcher {
                     return self.fail(Place::SignIn, why);
                 }
             }
+            Message::Servers(message) => return self.servers_page(message),
             Message::Home(home::Message::Show) => {
+                self.servers.open = false;
                 (self.mods_open, self.shots.open, self.home.open) = (false, false, true);
                 self.account.hide();
                 return self.look_around(false);
@@ -1709,15 +1775,18 @@ impl Launcher {
                 self.home.said(&api, said);
             }
             Message::ShowShots => {
-                (self.mods_open, self.home.open) = (false, false);
+                (self.mods_open, self.home.open, self.servers.open) = (false, false, false);
                 self.account.hide();
                 return self.shots.show();
             }
-            Message::Account(message) => return self.account_page(message),
+            Message::Account(message) => {
+                self.servers.open &= !matches!(message, account::Message::Show);
+                return self.account_page(message);
+            }
             Message::Shots(message) => return self.shots.update(message),
             Message::ShowMods(show) => {
                 self.mods_open = show;
-                (self.shots.open, self.home.open) = (false, false);
+                (self.shots.open, self.home.open, self.servers.open) = (false, false, false);
                 self.account.hide();
                 if show {
                     return self.open_mods();
@@ -3322,6 +3391,47 @@ pub mod tests {
         assert_eq!(launcher.queue.len(), 2);
         let _ = launcher.update(Message::SignedIn(Err(Refused::Failed("No.".into()))));
         assert!(launcher.queue.is_empty() && !launcher.then_arrange, "it stops the rest");
+    }
+
+    #[test]
+    fn a_server_of_the_list_is_joined() {
+        use servers::Message as Do;
+        let own = tempfile::tempdir().unwrap();
+        let mut launcher = ready(own.path());
+        signed_in(&mut launcher, "anna");
+        launcher.servers = servers::tests::servers();
+        let _ = launcher.update(Message::Servers(Do::Show));
+        let listed = servers::tests::page();
+        let number = launcher.servers.number();
+        let _ = launcher.update(Message::Servers(Do::Listed(number, Ok(listed.clone()))));
+        launcher.servers.time("a1", 31);
+        launcher.servers.time("b2", 214);
+        look_at(&mut launcher, "servers", "");
+        press(&mut launcher, "Red Hill", "servers-row");
+        look_at(&mut launcher, "servers-about", "");
+        press(&mut launcher, "Report this server", "servers-press");
+        let _ = launcher.update(Message::Servers(Do::Reason("imitation")));
+        look_at(&mut launcher, "servers-report", "");
+        let known = launcher.info.clone();
+        let red = Box::new(listed.servers[1].clone());
+        let _ = launcher.update(Message::Servers(Do::Star(red.saved())));
+        assert!(Settings::load(own.path()).is_favourite(&red.address));
+
+        let _ = launcher.update(Message::Servers(Do::Join(red.clone())));
+        assert_ne!(launcher.server.as_ref(), Some(&red.address), "the player is warned first");
+        look_at(&mut launcher, "servers-warning", "");
+        let _ = launcher.update(Message::Servers(Do::Anyway(false)));
+        assert!(launcher.servers.warned.is_none());
+        let _ = launcher.update(Message::Servers(Do::Join(red.clone())));
+        let _ = launcher.update(Message::Servers(Do::Anyway(true)));
+        assert_eq!(launcher.server.as_ref(), Some(&red.address));
+        assert!(!launcher.servers.open);
+        assert_ne!(launcher.folder(), own.path().join("Game"), "it has a game of its own");
+
+        launcher.info = known;
+        launcher.note_played();
+        let recent = &Settings::load(own.path()).recent;
+        assert_eq!((recent.len(), recent[0].id.as_str()), (1, "b2"));
     }
 
     #[test]

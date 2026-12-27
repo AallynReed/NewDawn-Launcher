@@ -48,12 +48,31 @@ pub struct Settings {
     pub discord: bool,
     /// Whether the next build is downloaded ahead (`crate::ahead`).
     pub ahead: bool,
+    /// The servers that the player starred.
+    pub favourites: Vec<Saved>,
+    /// The servers played last, the newest first.
+    pub recent: Vec<Saved>,
+    /// Whether the Servers tab leaves out how long the way to a server is.
+    pub no_ping: bool,
     /// The bug reports sent, the newest first (`crate::bug`).
     pub bugs: Vec<Sent>,
     /// The file was there and neither it nor the copy before it could be read.
     #[serde(skip)]
     pub damaged: bool,
 }
+
+/// A server of the Servers tab as this PC remembers it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Saved {
+    /// The Network's name for it; empty when it is not listed there.
+    #[serde(default)]
+    pub id: String,
+    pub address: String,
+    pub name: String,
+}
+
+/// How many of the servers played last are remembered.
+const RECENT: usize = 20;
 
 /// A server beside the first one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -170,6 +189,9 @@ impl Default for Settings {
             discord: false,
             ahead: true,
             bugs: Vec::new(),
+            favourites: Vec::new(),
+            recent: Vec::new(),
+            no_ping: false,
             damaged: false,
         }
     }
@@ -278,6 +300,32 @@ impl Settings {
         self.added.retain(|one| one.address != address);
         self.names.remove(address);
         self.current.take_if(|current| current == address);
+    }
+
+    pub fn is_favourite(&self, address: &str) -> bool {
+        self.favourites.iter().any(|one| one.address == address)
+    }
+
+    pub fn star(&mut self, one: Saved) {
+        if self.is_favourite(&one.address) {
+            self.favourites.retain(|kept| kept.address != one.address);
+        } else {
+            self.favourites.push(one);
+        }
+    }
+
+    /// Notes that `one` was played now. Without an id it keeps the one it had.
+    pub fn played(&mut self, mut one: Saved) {
+        let before = self.recent.iter().chain(&self.favourites);
+        let before = before.filter(|kept| kept.address == one.address && !kept.id.is_empty());
+        if one.id.is_empty()
+            && let Some(kept) = before.into_iter().next()
+        {
+            one.id.clone_from(&kept.id);
+        }
+        self.recent.retain(|kept| kept.address != one.address);
+        self.recent.insert(0, one);
+        self.recent.truncate(RECENT);
     }
 
     /// The first server's address: the server file's, else the one this launcher was built for, else the
