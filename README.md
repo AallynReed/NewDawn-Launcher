@@ -6,7 +6,7 @@ It is an alpha version. Not affiliated with or endorsed by Gamigo or Trion World
 
 ## Playing
 
-Get `LibreTRV-Launcher.exe` from the [releases](https://github.com/AallynReed/LibreTRV-Launcher/releases) and run it. Press Install, sign in with your server account and press Play.
+Get `LibreTRV-Launcher.exe` from the [releases](https://github.com/AallynReed/NewDawn-Launcher/releases) and run it. Press Install, sign in with your server account and press Play.
 
 - The game goes to a folder of its own, `%LOCALAPPDATA%\LibreTRV\Game`, or the one you choose in Settings. The launcher refuses the folders of Glyph and Steam, and any other that has a game it did not put there, so it never touches an official install.
 - Choosing another folder offers to take the installed game along. The old one is removed only once the new one is whole.
