@@ -183,6 +183,8 @@ pub struct Servers {
     trouble: Option<String>,
     pictures: BTreeMap<String, Option<Handle>>,
     pings: BTreeMap<String, Option<u32>>,
+    /// The servers that the player has.
+    pub known: Vec<String>,
     /// The pictures and pings under way.
     under_way: BTreeSet<String>,
     /// The first and last row in sight.
@@ -253,7 +255,7 @@ fn look_up(agent: &Agent, network: &str, saved: &[Saved]) -> Result<Page, String
     Ok(Page { found: servers.len(), pages: 1, servers })
 }
 
-/// Whether `ip` is on the internet. Others are not timed, so that a list cannot look around at home.
+/// Whether `ip` is on the internet. Others are timed only for the player's own servers, so that a list cannot look around at home.
 fn is_public(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(ip) => {
@@ -267,8 +269,8 @@ fn is_public(ip: IpAddr) -> bool {
 }
 
 /// The middle of three connections to `game` in milliseconds.
-fn ping(game: &str) -> Option<u32> {
-    let place = game.to_socket_addrs().ok()?.find(|at| is_public(at.ip()))?;
+fn ping(game: &str, known: bool) -> Option<u32> {
+    let place = game.to_socket_addrs().ok()?.find(|at| known || is_public(at.ip()))?;
     let mut times: Vec<Duration> = (0..3)
         .filter_map(|_| {
             let start = Instant::now();
@@ -373,8 +375,9 @@ impl Servers {
                 && self.under_way.insert(one.id.clone())
             {
                 let (id, game) = (one.id.clone(), one.game.clone());
+                let known = self.known.contains(&one.address);
                 jobs.push(work(move || {
-                    let time = ping(&game);
+                    let time = ping(&game, known);
                     send(Message::Pinged(id, time))
                 }));
             }
@@ -768,7 +771,7 @@ fn list(app: &Launcher) -> Part<'_> {
     let again = (!servers.asking).then(|| send(Message::Again));
     let top = row![sideways(row(views).spacing(6)), steady(t!("servers.look_again"), again)];
     let account = send_network(crate::network::Message::Open(crate::network::first(app)));
-    let top = top.push(crate::network::is_there().then(|| link(t!("network.title"), account)));
+    let top = top.push(app.takes_network().then(|| link(t!("network.title"), account)));
     let field = text_input(t!("servers.search"), &servers.typed)
         .id("servers-search")
         .on_input(|typed| send(Message::Typed(typed)))
@@ -885,6 +888,9 @@ pub mod tests {
             assert!(!is_public(home.parse().unwrap()), "{home}");
         }
         assert!(is_public("1.1.1.1".parse().unwrap()));
-        assert_eq!(ping("127.0.0.1:1"), None);
+        let here = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let game = here.local_addr().unwrap().to_string();
+        assert_eq!(ping(&game, false), None);
+        assert!(ping(&game, true).is_some(), "a server that the player has");
     }
 }

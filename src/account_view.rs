@@ -163,7 +163,8 @@ fn prompt<'a>(app: &'a Launcher, info: &ServerInfo, of: &str) -> Part<'a> {
             column![caption(&page.code_ask), code].spacing(10).into()
         }
         None => {
-            buttons = buttons.push(site);
+            // The website asks for an account of the server, which a Network player has not.
+            buttons = buttons.push((!page.by_network).then_some(site));
             let why = match page.by_network {
                 true => t!("network.opens_this_account"),
                 false => t!("account_view.type_this_accounts_password_to_see"),
@@ -224,7 +225,7 @@ fn sections<'a>(app: &'a Launcher, info: &ServerInfo, of: &'a str, about: &'a Ab
         .push(about.history.as_deref().map(history))
         .push(about.has("data_download").then(|| data(page)))
         .push(about.has("account_deletion").then(|| delete(page, about)))
-        .push(foot(info, about))
+        .push(foot(info, page, about))
         .spacing(10)
         .padding(iced::Padding::from([4, 4]).right(18));
     scrollable(all).style(look::scroll).width(Length::Fill).height(Length::Fill).into()
@@ -755,11 +756,15 @@ fn delete<'a>(page: &'a Page, about: &'a About) -> Part<'a> {
     section(title, Some(unfolds(page, act, t!("account_view.delete_this_account"))), parts)
 }
 
-fn foot<'a>(info: &ServerInfo, about: &'a About) -> Part<'a> {
+fn foot<'a>(info: &ServerInfo, page: &Page, about: &'a About) -> Part<'a> {
     let site = info.login.trim_end_matches('/');
     let pages = about.pages.iter().filter(|page| page.path.starts_with('/'));
     let pages = pages.map(|page| link(&page.title, Message::Open(format!("{site}{}", page.path))));
-    let site = link(t!("account_view.open_the_website"), Message::Open(account::website(info)));
+    let open = match page.by_network {
+        true => send(Do::Do(Act::Site)),
+        false => Message::Open(account::website(info)),
+    };
+    let site = link(t!("account_view.open_the_website"), open);
     row![site].extend(pages).spacing(18).wrap().into()
 }
 

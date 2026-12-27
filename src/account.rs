@@ -99,6 +99,8 @@ pub enum Act {
     /// Signs out [`Page::ending`].
     End,
     Data,
+    /// Opens the website signed in.
+    Site,
     Delete,
     DeleteCode,
     Keep,
@@ -122,6 +124,7 @@ impl Act {
             Self::Withdraw(_) => "/apps/withdraw",
             Self::End => "/devices/end",
             Self::Data => "/data",
+            Self::Site => "/web",
             Self::Delete => "/delete",
             Self::DeleteCode => "/delete/code",
             Self::Keep => "/keep",
@@ -159,6 +162,7 @@ impl Act {
             | Self::Withdraw(_)
             | Self::End
             | Self::Data
+            | Self::Site
             | Self::DeleteCode
             | Self::Keep => &[],
         }
@@ -345,6 +349,8 @@ pub struct Answer {
     setting_up: Option<Begun>,
     free: bool,
     others: Vec<String>,
+    /// Where the browser goes.
+    open: Option<Zeroizing<String>>,
 }
 
 impl Answer {
@@ -786,7 +792,9 @@ impl Page {
             Act::Delete => {
                 vec![password, typed("name", Field::Confirm), typed("code", Field::Code)]
             }
-            Act::Show | Act::Everywhere | Act::Data | Act::DeleteCode | Act::Keep => Vec::new(),
+            Act::Show | Act::Everywhere | Act::Data | Act::Site | Act::DeleteCode | Act::Keep => {
+                Vec::new()
+            }
         }
     }
 
@@ -900,6 +908,11 @@ impl Page {
             Message::Replied(reply) => {
                 if reply.whom == self.whom(server) {
                     self.kept = reply.kept;
+                    let site = info.login.trim_end_matches('/');
+                    let open = reply.answer.as_ref().ok().and_then(|answer| answer.open.as_ref());
+                    if let Some(open) = open.filter(|at| at.starts_with(&format!("{site}/"))) {
+                        app::open(open);
+                    }
                     return self.replied(reply.act, reply.answer);
                 }
                 // An answer that came too late still opened a sign-in, which nobody uses.

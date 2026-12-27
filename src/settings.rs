@@ -162,11 +162,14 @@ pub struct Account {
     /// The In-Game Name, as of the last sign-in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shown: Option<String>,
+    /// Played with the Network account.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub network: bool,
 }
 
 impl Account {
     fn new(server: &str, name: &str) -> Self {
-        Self { server: server.to_owned(), name: name.to_owned(), shown: None }
+        Self { server: server.to_owned(), name: name.to_owned(), shown: None, network: false }
     }
 }
 
@@ -359,6 +362,18 @@ impl Settings {
     /// The In-Game Name of the account `name`, when it is known.
     pub fn shown(&self, server: &str, name: &str) -> Option<&str> {
         self.account(server, name)?.shown.as_deref()
+    }
+
+    pub fn is_network(&self, server: &str, name: &str) -> bool {
+        self.account(server, name).is_some_and(|account| account.network)
+    }
+
+    pub fn set_network(&mut self, server: &str, name: &str, network: bool) {
+        for account in &mut self.accounts {
+            if account.server == server && account.name == name {
+                account.network = network;
+            }
+        }
     }
 
     pub fn set_shown(&mut self, server: &str, name: &str, shown: Option<String>) {

@@ -158,7 +158,6 @@ pub enum Message {
     Bug(bug::Message),
     Network(network::Message),
     /// Shows the sign-in with an account of the server's own.
-    OwnForm,
     Servers(servers::Message),
     /// Whether the Servers tab times the way to each server.
     Pings(bool),
@@ -338,8 +337,6 @@ pub struct Launcher {
     pub home: home::Home,
     pub servers: servers::Servers,
     pub network: network::Page,
-    /// The player signs in with an account of the server's own, though it takes the Network's.
-    pub own_form: bool,
     pub shots: Shots,
     pub account: account::Page,
     /// The accounts that still have to start, one after the other.
@@ -448,7 +445,6 @@ impl Launcher {
             home: home::Home::default(),
             servers: servers::Servers::new(),
             network: network::Page::default(),
-            own_form: false,
             shots: Shots::default(),
             account: account::Page::default(),
             queue: VecDeque::new(),
@@ -1047,8 +1043,14 @@ impl Launcher {
 
     /// The accounts that are signed in or in the game.
     pub fn accounts(&self) -> Vec<&str> {
-        let kept = self.settings.accounts(self.server.as_deref().unwrap_or_default());
+        let server = self.server.as_deref().unwrap_or_default();
+        let network = self.info.as_ref().map(network::is_taken);
+        let fits = |name: &&str| {
+            network.is_none_or(|network| self.settings.is_network(server, name) == network)
+        };
+        let kept = self.settings.accounts(server).filter(fits);
         let good = self.passing.iter().filter(|session| session.since.elapsed() < SIGN_IN_LASTS);
+        let good = good.filter(|_| network != Some(true));
         let passing = good.map(|session| session.signed.name.as_str());
         let playing = self.games.iter().map(|game| game.name.as_str());
         let mut names: Vec<&str> = Vec::new();
@@ -1097,7 +1099,7 @@ impl Launcher {
 
     /// Whether the window offers to play with the Network account.
     pub fn offers_network(&self) -> bool {
-        self.takes_network() && self.asks_name() && !self.own_form && self.asks_code.is_none()
+        self.takes_network() && self.asks_name()
     }
 
     /// Where the server's public API is.
@@ -1213,10 +1215,14 @@ impl Launcher {
         if let Some(signed) = passing.map(|session| session.signed.clone()) {
             return self.start(&signed);
         }
+        if self.takes_network() {
+            (self.then_play, self.resuming) = (true, Some(name));
+            return self.enter_network();
+        }
         self.forget(&name);
         self.name = name;
         self.name_hidden = true;
-        (self.adding, self.own_form) = (true, true);
+        self.adding = true;
         let why = t!("app.type_this_accounts_password_once_more");
         self.fail(Place::SignIn, why.into()).chain(operation::focus("password"))
     }
@@ -1335,6 +1341,7 @@ impl Launcher {
             _ => {}
         }
         let saved = self.servers.needs(&message, &self.settings);
+        self.servers.known = self.settings.servers();
         self.servers.update(message, &self.agent, saved, !self.settings.no_ping)
     }
 
@@ -1515,7 +1522,7 @@ impl Launcher {
         self.home = home::Home::default();
         (self.mods_open, self.shots.open, self.adding) = (false, false, false);
         self.servers.open = false;
-        (self.signing_up, self.own_form) = (false, false);
+        self.signing_up = false;
         self.network = network::Page::default();
         (self.newer, self.trouble, self.crashed) = (None, None, None);
         (self.mods_of, self.assign) = (None, None);
@@ -1750,9 +1757,7 @@ impl Launcher {
             Message::ShowAccounts => {
                 self.signing_up = false;
                 self.trouble = None;
-                // From the server's own sign-in back to the choice, and from there to the accounts.
-                self.adding &= self.own_form && self.takes_network();
-                self.own_form = false;
+                self.adding = false;
                 self.end_code();
             }
             Message::Called => {
@@ -1763,17 +1768,13 @@ impl Launcher {
             }
             Message::AddAccount => {
                 self.trouble = None;
-                (self.adding, self.own_form) = (true, false);
+                self.adding = true;
                 self.name.clear();
                 self.name_hidden = false;
                 self.end_code();
                 return operation::focus("name");
             }
             Message::Network(message) => return self.network_page(message),
-            Message::OwnForm => {
-                self.own_form = true;
-                return operation::focus("name");
-            }
             Message::SignUp(page) => {
                 self.signing_up = true;
                 open(&page);
@@ -2386,7 +2387,7 @@ impl Launcher {
                             }
                             self.name = name;
                             self.name_hidden = true;
-                            (self.adding, self.own_form) = (true, true);
+                            self.adding = true;
                         }
                         why
                     }
@@ -2394,7 +2395,7 @@ impl Launcher {
                 return self.fail(Place::SignIn, why).chain(operation::focus("password"));
             }
         };
-        (self.adding, self.signing_up, self.own_form) = (false, false, false);
+        (self.adding, self.signing_up) = (false, false);
         self.end_code();
         self.trouble = None;
         self.name.clear();
@@ -2405,6 +2406,8 @@ impl Launcher {
             match kept::save(&server, &signed.name, token) {
                 Ok(()) => {
                     self.settings.add_account(&server, &signed.name);
+                    let network = token.as_str() == network::MARK;
+                    self.settings.set_network(&server, &signed.name, network);
                     self.settings.set_shown(&server, &signed.name, signed.shown.clone());
                     self.save();
                 }

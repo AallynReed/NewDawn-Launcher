@@ -262,8 +262,9 @@ fn accounts(app: &Launcher) -> Part<'_> {
     });
     let arrange = app.games.len() > 1;
     let arrange = arrange.then(|| link(t!("view.arrange_the_windows"), Message::Arrange));
-    let foot =
-        row![link(t!("view.add_an_account"), Message::AddAccount)].push(arrange).push(together);
+    // The launcher has one Network account.
+    let add = (!app.takes_network()).then(|| link(t!("view.add_an_account"), Message::AddAccount));
+    let foot = row![].push(add).push(arrange).push(together);
     column![list]
         .push(trouble(app, Place::SignIn))
         .push(foot.spacing(18).align_y(Alignment::Center))
@@ -301,7 +302,7 @@ fn sign_in(app: &Launcher) -> Part<'_> {
         .style(look::check)
         .font(look::font());
     let mut buttons = row![plain(label, press)].spacing(18).align_y(Alignment::Center);
-    if !app.accounts().is_empty() || app.asks_code.is_some() || app.takes_network() {
+    if !app.accounts().is_empty() || app.asks_code.is_some() {
         buttons = buttons.push(link(t!("view.back"), Message::ShowAccounts));
     }
     if app.asks_code == Some(true) {

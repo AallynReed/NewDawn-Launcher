@@ -42,10 +42,6 @@ pub fn is_taken(info: &ServerInfo) -> bool {
     named.is_some() && named == site()
 }
 
-pub fn is_there() -> bool {
-    site().is_some()
-}
-
 /// What the window about the Network account begins with.
 pub fn first(app: &Launcher) -> Step {
     if app.settings.network.is_some() { Step::Account } else { Step::SignIn }
@@ -61,6 +57,8 @@ pub fn is_marked(server: &str, name: &str) -> bool {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
+    /// The Network account's username; where one signs in, the address does as well.
+    User,
     Email,
     Password,
     Code,
@@ -71,11 +69,12 @@ pub enum Field {
     Invite,
 }
 
-const FIELDS: usize = 6;
+const FIELDS: usize = 7;
 
 impl Field {
     fn id(self) -> &'static str {
         match self {
+            Self::User => "join-user",
             Self::Email => "join-email",
             Self::Password => "join-password",
             Self::Code => "join-code",
@@ -210,6 +209,8 @@ fn told(why: &str, said: &str) -> String {
         "password-length" => t!("network.password_rule").into(),
         "password-common" => t!("network.easy_to_guess").into(),
         "not-an-address" => t!("network.not_an_address").into(),
+        "username-taken" => t!("network.username_taken").into(),
+        "username-rule" => t!("network.username_rule").into(),
         "signed-out" => t!("network.signed_out").into(),
         "not-taken" => t!("network.not_taken").into(),
         _ if said.is_empty() => t!("network.no_answer").into(),
@@ -243,6 +244,7 @@ fn post(agent: &Agent, path: &str, token: Option<&str>, body: &Value) -> Result<
         "no-match" | "password-length" | "password-common" => Some(Field::Password),
         "wrong-code" => Some(Field::Code),
         "not-an-address" => Some(Field::Email),
+        "username-taken" | "username-rule" => Some(Field::User),
         _ => None,
     };
     let over = matches!(why, "signed-out" | "start-again");
@@ -256,7 +258,7 @@ fn word(said: &Value, name: &str) -> Result<String, Trouble> {
 }
 
 fn signed(said: &Value) -> Result<Reply, Trouble> {
-    Ok(Reply::SignedIn(Zeroizing::new(word(said, "token")?), word(said, "email")?))
+    Ok(Reply::SignedIn(Zeroizing::new(word(said, "token")?), word(said, "username")?))
 }
 
 /// A pass for the server that is open, by the address that the launcher speaks to.
@@ -363,9 +365,10 @@ impl Page {
 
     fn fields(&self, invite_only: bool) -> Vec<Field> {
         match self.step {
-            Some(Step::SignIn | Step::Join) => vec![Field::Email, Field::Password],
+            Some(Step::SignIn) => vec![Field::User, Field::Password],
+            Some(Step::Join) => vec![Field::User, Field::Email, Field::Password],
             Some(Step::Second | Step::JoinCode | Step::ServerCode) => vec![Field::Code],
-            Some(Step::Forgot) => vec![Field::Email],
+            Some(Step::Forgot) => vec![Field::User],
             Some(Step::ForgotCode) => vec![Field::Code, Field::Password],
             Some(Step::Server) => {
                 let mut all = vec![Field::Login, Field::Name, Field::Email, Field::Password];
@@ -395,6 +398,11 @@ impl Page {
         if !keeps {
             self.typed[Field::Password as usize].zeroize();
         }
+        // An address typed to sign in with is no username.
+        if step == Step::Join && self.text(Field::User).contains('@') {
+            self.typed[Field::Email as usize] =
+                std::mem::take(&mut self.typed[Field::User as usize]);
+        }
         (self.step, self.working, self.shown) = (Some(step), false, false);
         (self.trouble, self.said, self.asks_code) = (None, None, false);
         self.asked += 1;
@@ -421,23 +429,24 @@ impl Page {
         let agent = agent.clone();
         let typed = |field| Zeroizing::new(self.text(field).trim().to_owned());
         let password = Zeroizing::new(self.text(Field::Password).to_owned());
-        let (email, code) = (typed(Field::Email), typed(Field::Code));
+        let [name, email, code] = [Field::User, Field::Email, Field::Code].map(typed);
         let wait = self.wait.clone();
-        let whole = move || json!({ "email": *email, "password": *password, "launcher": true });
         match step {
             Step::SignIn => self.ask(move || {
-                let said = post(&agent, "/v1/account/signin", None, &whole())?;
+                let body = json!({ "name": *name, "password": *password, "launcher": true });
+                let said = post(&agent, "/v1/account/signin", None, &body)?;
                 match said["step"].as_str() {
                     Some(wait) => Ok(Reply::Wait(Step::Second, wait.to_owned())),
                     None => signed(&said),
                 }
             }),
             Step::Join => self.ask(move || {
-                let said = post(&agent, "/v1/account/join", None, &whole())?;
+                let body = json!({ "username": *name, "email": *email, "password": *password });
+                let said = post(&agent, "/v1/account/join", None, &body)?;
                 Ok(Reply::Wait(Step::JoinCode, word(&said, "wait")?))
             }),
             Step::Forgot => self.ask(move || {
-                let said = post(&agent, "/v1/account/forgot", None, &whole())?;
+                let said = post(&agent, "/v1/account/forgot", None, &json!({ "name": *name }))?;
                 Ok(Reply::Wait(Step::ForgotCode, word(&said, "wait")?))
             }),
             Step::Second | Step::JoinCode => self.ask(move || {
@@ -519,7 +528,7 @@ impl Launcher {
     fn own_accounts(&self) -> Vec<&str> {
         let server = self.server.as_deref().unwrap_or_default();
         let mut own: Vec<&str> = self.settings.accounts(server).collect();
-        own.retain(|name| !is_marked(server, name));
+        own.retain(|name| !self.settings.is_network(server, name));
         own
     }
 
@@ -661,13 +670,13 @@ impl Launcher {
                 self.network.wait = wait;
                 task
             }
-            Reply::SignedIn(token, email) => {
+            Reply::SignedIn(token, username) => {
                 let saved = site().map_or(Ok(()), |site| kept::save(site, MARK, &token));
                 if let Err(why) = saved {
                     self.network.trouble = Some(Trouble::plain(why));
                     return Task::none();
                 }
-                self.settings.network = Some(email);
+                self.settings.network = Some(username);
                 self.save();
                 let goes_on = self.then_play || (self.asks_name() && !self.servers.open);
                 if self.takes_network() && goes_on {
@@ -687,7 +696,6 @@ impl Launcher {
             }
             Reply::Made(false) => {
                 self.name = self.network.text(Field::Login).trim().to_owned();
-                self.own_form = true;
                 self.password = self.network.text(Field::Password).to_owned();
                 self.name_hidden = true;
                 self.network.close();
@@ -719,7 +727,7 @@ impl Launcher {
     }
 }
 
-/// What a server that takes Network accounts offers in place of its own sign-in.
+/// The sign-in of a server that takes Network accounts. It takes no others.
 pub fn offer(app: &Launcher) -> Part<'_> {
     let free = !app.signing_in;
     let info = app.info.as_ref();
@@ -733,15 +741,10 @@ pub fn offer(app: &Launcher) -> Part<'_> {
         }
     };
     let make = (!is_in).then(|| link(t!("network.create_one"), send(Message::Open(Step::Join))));
-    let mut below = row![link(t!("network.use_this_servers_own"), app::Message::OwnForm)];
-    if !app.accounts().is_empty() {
-        below = below.push(link(t!("view.back"), app::Message::ShowAccounts));
-    }
     column![
         strong(t!("network.play_on", name = look::short(name, 40)), 18.0),
         words(t!("network.one_account_for_many"), 14.0, look::INK_2),
         row![main].push(make).spacing(18).align_y(Alignment::Center),
-        below.spacing(18),
     ]
     .spacing(12)
     .into()
@@ -749,6 +752,8 @@ pub fn offer(app: &Launcher) -> Part<'_> {
 
 fn labelled(field: Field, step: Step) -> &'static str {
     match field {
+        Field::User if step == Step::Join => t!("network.username_to_choose"),
+        Field::User => t!("network.username_or_email"),
         Field::Email => t!("network.email"),
         Field::Password if matches!(step, Step::Join | Step::Server) => {
             t!("network.password_to_choose")
@@ -798,7 +803,10 @@ pub fn view(app: &Launcher, step: Step) -> Part<'_> {
     let (title, about, does) = match step {
         Step::SignIn => (
             t!("network.title").into(),
-            t!("network.one_account_for_many").into(),
+            match app.takes_network() {
+                true => t!("network.not_your_account_there", name),
+                false => t!("network.one_account_for_many").into(),
+            },
             t!("view.sign_in"),
         ),
         Step::Join => (
@@ -818,7 +826,7 @@ pub fn view(app: &Launcher, step: Step) -> Part<'_> {
         ),
         Step::ForgotCode => (
             t!("network.type_the_code").to_owned(),
-            t!("network.if_it_has_one", to = to),
+            t!("network.if_it_has_one", to = page.text(Field::User).trim()),
             t!("network.change_the_password"),
         ),
         Step::Second => (
@@ -845,9 +853,9 @@ pub fn view(app: &Launcher, step: Step) -> Part<'_> {
             t!("network.use_this_account"),
         ),
         Step::Account => {
-            let email = app.settings.network.as_deref();
-            let email = email.map(|email| t!("network.signed_in_as", email = hidden(email)));
-            (t!("network.title").to_owned(), email.unwrap_or_default(), "")
+            let name = app.settings.network.as_deref();
+            let name = name.map(|name| t!("network.signed_in_as", name = hidden(name)));
+            (t!("network.title").to_owned(), name.unwrap_or_default(), "")
         }
     };
     let trouble = page.trouble.as_ref().filter(|trouble| trouble.field.is_none());
@@ -920,11 +928,10 @@ pub fn view(app: &Launcher, step: Step) -> Part<'_> {
     opaque(mouse_area(center(opaque(card)).padding(16).style(dim)))
 }
 
-/// An address that nobody can read off a stream: `an***@example.org`.
-fn hidden(email: &str) -> String {
-    let (name, host) = email.split_once('@').unwrap_or((email, ""));
+/// A username that nobody can read off a stream: `an***`.
+fn hidden(name: &str) -> String {
     let first: String = name.chars().take(2).collect();
-    format!("{first}***@{host}")
+    format!("{first}***")
 }
 
 #[cfg(test)]
@@ -962,6 +969,8 @@ mod tests {
         let mut launcher = joining(own.path());
         assert!(launcher.offers_network());
         press(&mut launcher, "Create a Network account", "network-offer.png");
+        typed(&mut launcher, Field::User, "someone");
+        assert!(!launcher.network.is_full(false), "it takes an address");
         typed(&mut launcher, Field::Email, "someone@example.org");
         typed(&mut launcher, Field::Password, "correct horse");
         press(&mut launcher, "Email me a code", "network-join.png");
@@ -979,7 +988,7 @@ mod tests {
         press(&mut launcher, "", "network-join-again.png");
 
         // Signed in and new on the server.
-        launcher.settings.network = Some("someone@example.org".into());
+        launcher.settings.network = Some("someone".into());
         let _ = launcher.update(send(Message::Close));
         press(&mut launcher, "", "network-offer-in.png");
         let server = launcher.server.clone().unwrap();
@@ -1034,7 +1043,7 @@ mod tests {
         let own = tempfile::tempdir().unwrap();
         let mut launcher = joining(own.path());
         launcher.info.as_mut().unwrap().account = true;
-        launcher.settings.network = Some("someone@example.org".into());
+        launcher.settings.network = Some("someone".into());
         let server = launcher.server.clone().unwrap();
         let _ = launcher.sign_in_answered(Ok(Box::new(signed("nw_2", Some("Bert")))));
         let _ = launcher.update(app::Message::Account(crate::account::Message::Show));
@@ -1050,11 +1059,38 @@ mod tests {
     }
 
     #[test]
+    fn a_server_shows_only_the_accounts_it_takes() {
+        let own = tempfile::tempdir().unwrap();
+        let mut launcher = joining(own.path());
+        launcher.info.as_mut().unwrap().network = None;
+        let server = launcher.server.clone().unwrap();
+        let mut old = SignedIn::made_up("carl", Some("Carl"));
+        old.token = Some(Zeroizing::new("t".to_owned()));
+        let _ = launcher.sign_in_answered(Ok(Box::new(old)));
+        assert_eq!(launcher.accounts(), ["carl"]);
+        launcher.servers = crate::servers::tests::servers();
+        press(&mut launcher, "", "network-none.png");
+
+        launcher.info.as_mut().unwrap().network = site().map(str::to_owned);
+        assert!(launcher.accounts().is_empty() && launcher.offers_network());
+        assert_eq!(launcher.own_accounts(), ["carl"], "it can be connected");
+        let _ = launcher.sign_in_answered(Ok(Box::new(signed("nw_3", Some("Dora")))));
+        assert_eq!(launcher.accounts(), ["nw_3"]);
+        launcher.servers.open = false;
+        press(&mut launcher, "", "network-only.png");
+        launcher.info.as_mut().unwrap().network = None;
+        assert_eq!(launcher.accounts(), ["carl"]);
+        for name in ["carl", "nw_3"] {
+            let _ = kept::forget(&server, name);
+        }
+    }
+
+    #[test]
     fn a_servers_own_account_is_made_in_the_launcher() {
         let own = tempfile::tempdir().unwrap();
         let mut launcher = joining(own.path());
-        press(&mut launcher, "Use an account of this server", "network-offer-own.png");
-        assert!(launcher.own_form && !launcher.offers_network());
+        launcher.info.as_mut().unwrap().network = None;
+        assert!(!launcher.offers_network());
         launcher.info.as_mut().unwrap().join = Some("invite".into());
         press(&mut launcher, "Create an account", "network-own-form.png");
         assert_eq!(launcher.network.step, Some(Step::Server));
@@ -1095,9 +1131,9 @@ mod tests {
         let info = launcher.info.clone().unwrap();
         assert!(pass(&launcher.agent, &info).is_err_and(|trouble| !trouble.over));
         let _ = launcher.update(send(Message::Open(Step::Account)));
-        launcher.settings.network = Some("someone@example.org".into());
+        launcher.settings.network = Some("someone".into());
         press(&mut launcher, "", "network-account.png");
-        assert_eq!(hidden("someone@example.org"), "so***@example.org");
+        assert_eq!(hidden("someone"), "so***");
         let _ = launcher.update(send(Message::Open(Step::SignIn)));
         keys::tests::each_look(|shade, size, look| {
             let _ = launcher.update(app::Message::Shade(shade));
