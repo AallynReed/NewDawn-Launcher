@@ -1,8 +1,8 @@
-# LibreTRV Launcher
+# NewDawn-Launcher
 
-A native Windows launcher for [LibreTRV](https://github.com/RickSteadX/LibreTRV) servers, written in Rust with [iced](https://iced.rs). It downloads the game files that the server uses, signs you in and starts the game.
+A native Windows launcher for New Dawn, a private game server that is a fork of [LibreTRV](https://github.com/RickSteadX/LibreTRV). It is written in Rust with [iced](https://iced.rs). It downloads the game files that the server uses, signs you in and starts the game.
 
-It is an alpha version. Not affiliated with or endorsed by Gamigo or Trion Worlds.
+It is an alpha version. The program itself is still called LibreTRV Launcher, and its file `LibreTRV-Launcher.exe`. Not affiliated with or endorsed by Gamigo or Trion Worlds.
 
 ## Playing
 
@@ -66,7 +66,7 @@ Every address has to be `https://`, except on your own PC.
 | `GET <files>/objects/<first 2 digits>/<SHA-256>` | One file; it takes ranges, so a stopped download goes on where it was |
 | `GET <files>/objects/<first 2 digits>/<SHA-256>.packed` | The same file compressed with gzip, asked for when the build's list gives its size as `packed`. Without it the launcher takes the file itself |
 
-LibreTRV's `trvd` answers the first five, and its `trv-cdn` makes the lists of the builds and the files.
+New Dawn's `trvd` answers the first five, and its `trv-cdn` makes the lists of the builds and the files.
 
 An optional `api` in `launcher.json` is the `https://` address that `/api/v1/` of the server's public API follows: `"api": "https://trv.example.org"`. Without it there is no Home tab.
 
