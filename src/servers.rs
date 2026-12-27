@@ -563,7 +563,12 @@ fn players<'a>(one: &Listing) -> Part<'a> {
     if !one.online {
         return words(t!("servers.offline"), 14.0, look::INK_2).into();
     }
-    strong(t!("servers.of", players = one.players, max = one.max), 15.0).into()
+    let count = match one.max {
+        // The server sets no limit.
+        0 => one.players.to_string(),
+        max => t!("servers.of", players = one.players, max = max),
+    };
+    strong(count, 15.0).into()
 }
 
 fn time<'a>(app: &Launcher, one: &Listing) -> Part<'a> {
