@@ -30,6 +30,8 @@ An optional `api` in `launcher.json` is the `https://` address that `/api/v1/` o
 
 An optional `discord_app` in `launcher.json` is the id of a Discord application, as text: `"discord_app": "123456789012345678"`. Discord shows that application's name and picture beside the status.
 
+An optional `version` in `launcher.json` is the version of the server itself, as text of up to 40 letters, digits, `-`, `_`, `.` and `+`: `"version": "0.1.0+cfb31f70"`. The launcher shows it above the game build.
+
 An optional `next_build` in `launcher.json` is the build that the server moves to, as text: `"next_build": "LIVE-2"`. Its list has to be on the host of the files already.
 
 `launcher.json` can name mods that nobody may play with, at most 2000, in a file of up to 1 MiB:

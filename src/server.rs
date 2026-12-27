@@ -30,6 +30,9 @@ pub struct ServerInfo {
     pub files: Option<String>,
     /// The build that the server plays.
     pub build: String,
+    /// The version of the server itself, when it tells.
+    #[serde(default, deserialize_with = "version")]
+    pub version: Option<String>,
     #[serde(default)]
     pub notice: Option<String>,
     /// A picture, or a JSON list of pictures that take turns.
@@ -98,6 +101,14 @@ fn discord_app<'de, D: Deserializer<'de>>(from: D) -> Result<Option<String>, D::
 }
 
 /// Anything that is no name of a build is as good as none.
+/// A version that cannot be shown in a line is left out.
+fn version<'de, D: Deserializer<'de>>(from: D) -> Result<Option<String>, D::Error> {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "-_.+".contains(c);
+    let version = serde_json::Value::deserialize(from)?;
+    let fits = |v: &&str| (1..=40).contains(&v.len()) && v.chars().all(plain);
+    Ok(version.as_str().filter(fits).map(str::to_owned))
+}
+
 fn next_build<'de, D: Deserializer<'de>>(from: D) -> Result<Option<String>, D::Error> {
     let plain = |c: char| c.is_ascii_alphanumeric() || "-_.".contains(c);
     let is_build =
@@ -230,6 +241,7 @@ mod tests {
             public_key: None,
             files: Some("https://files.example.org".into()),
             build: "STABLE-1-2-A-3".into(),
+            version: None,
             notice: None,
             banner: None,
             banner_link: None,
@@ -242,6 +254,20 @@ mod tests {
             next_build: None,
             news: Vec::new(),
             banned_mods: Rules::default(),
+        }
+    }
+
+    #[test]
+    fn a_version_is_one_short_word() {
+        let version = |value: &str| {
+            let text = format!(
+                r#"{{"name":"a","login":"https://example.org","game":"a:1","build":"X","version":{value}}}"#
+            );
+            serde_json::from_str::<ServerInfo>(&text).unwrap().version
+        };
+        assert_eq!(version(r#""0.1.0+cfb31f70""#).as_deref(), Some("0.1.0+cfb31f70"));
+        for bad in ["\"\"", "\"a b\"", "7", "null", &format!("\"{}\"", "1".repeat(41))] {
+            assert_eq!(version(bad), None, "{bad}");
         }
     }
 

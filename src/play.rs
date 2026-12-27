@@ -369,6 +369,7 @@ mod tests {
             public_key,
             files: None,
             build: "B".into(),
+            version: None,
             notice: None,
             banner: None,
             banner_link: None,

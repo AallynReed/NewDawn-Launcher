@@ -460,7 +460,13 @@ fn game(app: &Launcher) -> Part<'_> {
         ahead::State::Idle | ahead::State::Failed => None,
     };
     side = side.push(next.map(|next| words(next, 13.0, look::INK_2)));
-    let foot = row![space::horizontal(), link(t!("view.settings"), Message::OpenSettings)];
+    let plays = app.info.as_ref().map(|info| {
+        let small = |text| words(text, 12.0, look::INK_2);
+        let server = info.version.as_ref().map(|version| t!("view.server_version", version));
+        column![].push(server.map(small)).push(small(t!("view.game_build", build = info.build)))
+    });
+    let foot = row![].push(plays).push(space::horizontal());
+    let foot = foot.push(link(t!("view.settings"), Message::OpenSettings)).align_y(Alignment::End);
     side.push(trouble(app, Place::Files))
         .push(help(app))
         .push(trouble(app, Place::Server))

@@ -1482,8 +1482,10 @@ impl Launcher {
         let windows = sysinfo::System::long_os_version().unwrap_or_else(|_| "unknown".into());
         let kernel = sysinfo::System::kernel_version().unwrap_or_default();
         let build = self.info.as_ref().map_or("unknown", |info| info.build.as_str());
+        let server = self.info.as_ref().and_then(|info| info.version.as_deref());
+        let server = server.unwrap_or("unknown");
         format!(
-            "New Dawn Launcher {VERSION}\nWindows: {windows} ({kernel})\nLanguage: {}\nGame build: {build}, {state}\n\
+            "New Dawn Launcher {VERSION}\nWindows: {windows} ({kernel})\nLanguage: {}\nServer: {server}\nGame build: {build}, {state}\n\
              Folder: {}\nMods: {} on, {off} off, {own} accounts with mods of their own\n",
             texts::language().name(),
             game.display(),
@@ -2433,7 +2435,7 @@ pub mod tests {
         std::fs::create_dir_all(own.join("Game")).unwrap();
         std::fs::write(own.join("Game").join(play::EXE), "").unwrap();
         let info = r#"{"name": "Example", "login": "https://example.org",
-            "game": "example.org:1", "build": "X", "sign_up": "https://example.org/join"}"#;
+            "game": "example.org:1", "build": "X", "version": "0.1.0+cfb31f70", "sign_up": "https://example.org/join"}"#;
         let mut launcher = Launcher::new(own.to_owned());
         launcher.settings.shade = Shade::Dark;
         launcher.settings.theme = Pick::Never;
@@ -2791,7 +2793,7 @@ pub mod tests {
         let _ = launcher.update(Message::Mods(mods::Message::Mine(Err("No, anna.".into()))));
         let details = launcher.details();
         assert!(!details.contains("anna"), "{details}");
-        assert!(details.contains("Game build: X, ready"), "{details}");
+        assert!(details.contains("Server: 0.1.0+cfb31f70\nGame build: X, ready"), "{details}");
         assert!(details.contains("Mods: 1 on, 1 off, 1 accounts"), "{details}");
         assert!(details.contains("error: The game could not be started"), "{details}");
         assert!(details.contains("error: No, (account)."), "{details}");
