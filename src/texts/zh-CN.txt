@@ -483,7 +483,7 @@ does_not_allow_so_they_are = {server} 不允许 {names}，因此已停用。"模
 [server]
 the_server_sent_details_that_this = 服务器发来的信息，此启动器无法使用。
 is_not_an_https_address = "{url}" 不是 https 地址。
-the_address_answered_but_not_as = 该地址有回复，但不是 LibreTRV 服务器。
+the_address_answered_but_not_as = 该地址有回复，但不是 New Dawn 服务器。
 the_server_answered_with_error = 服务器返回错误 {status}。
 the_server_cannot_be_reached_check = 无法连接服务器。请检查网络，或稍后再试。
 the_server_cannot_be_reached = 无法连接服务器：{other}。

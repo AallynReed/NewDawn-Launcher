@@ -483,7 +483,7 @@ does_not_allow_so_they_are = {server} no permite {names}, así que ahora están 
 [server]
 the_server_sent_details_that_this = El servidor envió datos que este launcher no puede usar.
 is_not_an_https_address = "{url}" no es una dirección https.
-the_address_answered_but_not_as = La dirección respondió, pero no como un servidor de LibreTRV.
+the_address_answered_but_not_as = La dirección respondió, pero no como un servidor de New Dawn.
 the_server_answered_with_error = El servidor respondió con el error {status}.
 the_server_cannot_be_reached_check = No se puede llegar al servidor. Comprueba tu conexión, o inténtalo más tarde.
 the_server_cannot_be_reached = No se puede llegar al servidor: {other}.

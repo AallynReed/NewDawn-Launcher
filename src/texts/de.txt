@@ -483,7 +483,7 @@ does_not_allow_so_they_are = {server} erlaubt {names} nicht, darum sind sie jetz
 [server]
 the_server_sent_details_that_this = Der Server hat Angaben geschickt, die dieser Launcher nicht brauchen kann.
 is_not_an_https_address = "{url}" ist keine https-Adresse.
-the_address_answered_but_not_as = Die Adresse hat geantwortet, aber nicht als LibreTRV-Server.
+the_address_answered_but_not_as = Die Adresse hat geantwortet, aber nicht als New Dawn-Server.
 the_server_answered_with_error = Der Server hat mit dem Fehler {status} geantwortet.
 the_server_cannot_be_reached_check = Der Server ist nicht erreichbar. Prüfe deine Verbindung, oder versuche es später noch einmal.
 the_server_cannot_be_reached = Der Server ist nicht erreichbar: {other}.

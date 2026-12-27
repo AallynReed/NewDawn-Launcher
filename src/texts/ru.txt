@@ -483,7 +483,7 @@ does_not_allow_so_they_are = {server} не разрешает {names}, поэт�
 [server]
 the_server_sent_details_that_this = Сервер прислал сведения, которые лаунчер не может использовать.
 is_not_an_https_address = "{url}" не является адресом https.
-the_address_answered_but_not_as = Адрес ответил, но не как сервер LibreTRV.
+the_address_answered_but_not_as = Адрес ответил, но не как сервер New Dawn.
 the_server_answered_with_error = Сервер ответил ошибкой {status}.
 the_server_cannot_be_reached_check = Сервер недоступен. Проверьте подключение или попробуйте позже.
 the_server_cannot_be_reached = Сервер недоступен: {other}.

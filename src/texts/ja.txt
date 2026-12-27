@@ -483,7 +483,7 @@ does_not_allow_so_they_are = {server} は {names} を許可していないため
 [server]
 the_server_sent_details_that_this = サーバーから、このランチャーでは使えない情報が届きました。
 is_not_an_https_address = 「{url}」は https のアドレスではありません。
-the_address_answered_but_not_as = アドレスから返答がありましたが、LibreTRV サーバーではありません。
+the_address_answered_but_not_as = アドレスから返答がありましたが、New Dawn サーバーではありません。
 the_server_answered_with_error = サーバーがエラー {status} を返しました。
 the_server_cannot_be_reached_check = サーバーに接続できません。接続を確認するか、後でもう一度お試しください。
 the_server_cannot_be_reached = サーバーに接続できません：{other}。

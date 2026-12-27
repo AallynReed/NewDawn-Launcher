@@ -483,7 +483,7 @@ does_not_allow_so_they_are = {server} does not allow {names}, so they are off no
 [server]
 the_server_sent_details_that_this = The server sent details that this launcher cannot use.
 is_not_an_https_address = "{url}" is not an https address.
-the_address_answered_but_not_as = The address answered, but not as a LibreTRV server.
+the_address_answered_but_not_as = The address answered, but not as a New Dawn server.
 the_server_answered_with_error = The server answered with error {status}.
 the_server_cannot_be_reached_check = The server cannot be reached. Check your connection, or try again later.
 the_server_cannot_be_reached = The server cannot be reached: {other}.

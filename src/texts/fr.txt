@@ -483,7 +483,7 @@ does_not_allow_so_they_are = {server} n'autorise pas {names}, ils sont donc dés
 [server]
 the_server_sent_details_that_this = Le serveur a envoyé des informations que ce launcher ne peut pas utiliser.
 is_not_an_https_address = "{url}" n'est pas une adresse https.
-the_address_answered_but_not_as = L'adresse a répondu, mais pas comme un serveur LibreTRV.
+the_address_answered_but_not_as = L'adresse a répondu, mais pas comme un serveur New Dawn.
 the_server_answered_with_error = Le serveur a répondu avec l'erreur {status}.
 the_server_cannot_be_reached_check = Le serveur est injoignable. Vérifiez votre connexion, ou réessayez plus tard.
 the_server_cannot_be_reached = Le serveur est injoignable : {other}.

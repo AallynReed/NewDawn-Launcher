@@ -483,7 +483,7 @@ does_not_allow_so_they_are = {server}에서 {names} 모드를 허용하지 않�
 [server]
 the_server_sent_details_that_this = 서버가 보낸 정보를 이 런처에서 사용할 수 없습니다.
 is_not_an_https_address = "{url}"은(는) https 주소가 아닙니다.
-the_address_answered_but_not_as = 주소가 응답했지만 LibreTRV 서버가 아닙니다.
+the_address_answered_but_not_as = 주소가 응답했지만 New Dawn 서버가 아닙니다.
 the_server_answered_with_error = 서버가 오류 {status}(으)로 응답했습니다.
 the_server_cannot_be_reached_check = 서버에 연결할 수 없습니다. 연결을 확인하거나 나중에 다시 시도하세요.
 the_server_cannot_be_reached = 서버에 연결할 수 없습니다: {other}.

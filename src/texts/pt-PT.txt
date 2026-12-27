@@ -483,7 +483,7 @@ does_not_allow_so_they_are = {server} não permite {names}, por isso estão agor
 [server]
 the_server_sent_details_that_this = O servidor enviou dados que este launcher não consegue usar.
 is_not_an_https_address = "{url}" não é um endereço https.
-the_address_answered_but_not_as = O endereço respondeu, mas não como um servidor LibreTRV.
+the_address_answered_but_not_as = O endereço respondeu, mas não como um servidor New Dawn.
 the_server_answered_with_error = O servidor respondeu com o erro {status}.
 the_server_cannot_be_reached_check = Não é possível chegar ao servidor. Verifique a sua ligação, ou tente mais tarde.
 the_server_cannot_be_reached = Não é possível chegar ao servidor: {other}.
