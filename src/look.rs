@@ -204,14 +204,9 @@ fn edge(colour: Color, width: f32) -> Border {
     Border { color: colour, width, radius: Radius::from(ROUND) }
 }
 
-/// The edge under the main button, as thick as it is high.
-fn raised(colour: Color, high: f32) -> Shadow {
-    Shadow {
-        color: mix(colour, hex(0x7a2e00), 0.42),
-        offset: iced::Vector::new(0.0, high),
-        blur_radius: 0.0,
-    }
-}
+/// The edge under the main button. It is no shadow of the button: iced paints a shadow over the
+/// whole button when only a part of the window is drawn again.
+pub const RAISED: Role = |colours| mix(colours.lamp, hex(0x7a2e00), 0.42);
 
 fn pressed(fill: Color, ink: Color, border: Border) -> button::Style {
     button::Style {
@@ -227,15 +222,10 @@ fn pressed(fill: Color, ink: Color, border: Border) -> button::Style {
 pub fn main_button(theme: &Theme, status: button::Status) -> button::Style {
     let c = of(theme);
     match status {
-        button::Status::Active => button::Style {
-            shadow: raised(c.lamp, 4.0),
-            ..pressed(c.lamp, c.lamp_ink, edge(c.lamp, 0.0))
-        },
-        button::Status::Pressed => pressed(c.lamp, c.lamp_ink, edge(c.lamp, 0.0)),
-        button::Status::Hovered => button::Style {
-            shadow: raised(c.lamp, 4.0),
-            ..pressed(c.lamp_hover, c.lamp_ink, edge(c.lamp, 0.0))
-        },
+        button::Status::Active | button::Status::Pressed => {
+            pressed(c.lamp, c.lamp_ink, edge(c.lamp, 0.0))
+        }
+        button::Status::Hovered => pressed(c.lamp_hover, c.lamp_ink, edge(c.lamp, 0.0)),
         button::Status::Disabled => pressed(c.panel, c.ink_2, edge(c.line, 1.0)),
     }
 }

@@ -426,11 +426,14 @@ fn game(app: &Launcher) -> Part<'_> {
     let (label, enabled, under) = state(app);
     let main = button(center(strong(label, 21.0)))
         .width(Length::Fill)
-        .height(Length::Fixed(60.0))
+        .height(Length::Fixed(if enabled { 58.0 } else { 62.0 }))
         .padding(0)
         .style(look::main_button)
         .on_press_maybe(enabled.then_some(Message::Main));
-    let mut side = column![reach(main, enabled)].spacing(10).height(Length::Fill);
+    let raised = container(space()).width(Length::Fill).height(4.0);
+    let raised = enabled.then(|| raised.style(look::filled(look::RAISED)));
+    let main = column![reach(main, enabled)].push(raised);
+    let mut side = column![main].spacing(10).height(Length::Fill);
     if app.busy() {
         let done = app.progress.done.load(Ordering::Relaxed) as f32;
         let total = app.progress.total.load(Ordering::Relaxed).max(1) as f32;
