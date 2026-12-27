@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use iced::widget::{
     Column, center, checkbox, column, container, mouse_area, opaque, operation, row, scrollable,
-    space, text_input,
+    text_input,
 };
 use iced::{Alignment, Color, Length, Task};
 use serde_json::{Value, json};
@@ -169,6 +169,8 @@ pub enum Entry {
         new: Option<bool>,
     },
     Refused(Refused),
+    /// The Network ended the sign-in to it.
+    SignedOut(Trouble),
 }
 
 fn send(message: Message) -> app::Message {
@@ -258,16 +260,15 @@ fn signed(said: &Value) -> Result<Reply, Trouble> {
 }
 
 /// A pass for the server that is open, by the address that the launcher speaks to.
-fn pass(agent: &Agent, info: &ServerInfo) -> Result<Zeroizing<String>, Refused> {
-    let silent = || Refused::Failed(t!("network.no_answer").into());
+fn pass(agent: &Agent, info: &ServerInfo) -> Result<Zeroizing<String>, Trouble> {
     if !is_taken(info) {
-        return Err(Refused::Failed(t!("network.not_taken").into()));
+        return Err(Trouble::plain(t!("network.not_taken")));
     }
-    let token = token().ok_or_else(|| Refused::Failed(t!("network.signed_out").into()))?;
+    let ended = || Trouble { over: true, ..Trouble::plain(t!("network.signed_out")) };
+    let token = token().ok_or_else(ended)?;
     let body = json!({ "address": info.login.trim_end_matches('/') });
-    let said = post(agent, "/v1/passes", Some(&token), &body);
-    let said = said.map_err(|trouble| Refused::Failed(trouble.why))?;
-    said["pass"].as_str().map(|pass| Zeroizing::new(pass.to_owned())).ok_or_else(silent)
+    let said = post(agent, "/v1/passes", Some(&token), &body)?;
+    word(&said, "pass").map(Zeroizing::new)
 }
 
 /// What stands for the password on the account page of an account that has none to type.
@@ -275,19 +276,17 @@ pub fn proof(
     agent: &Agent,
     info: &ServerInfo,
 ) -> Result<(Zeroizing<String>, Zeroizing<String>), String> {
-    match pass(agent, info) {
-        Ok(pass) => {
-            let password = Zeroizing::new(format!("{PASS}{}", *pass));
-            Ok((pass, password))
-        }
-        Err(Refused::Failed(why) | Refused::Told(why) | Refused::Ended(why)) => Err(why),
-        Err(Refused::Code { why, .. }) => Err(why),
-    }
+    let pass = pass(agent, info).map_err(|trouble| trouble.why)?;
+    let password = Zeroizing::new(format!("{PASS}{}", *pass));
+    Ok((pass, password))
 }
 
 /// Signs in to the server with the Network account.
 pub fn enter(agent: &Agent, info: &ServerInfo) -> Result<SignedIn, Entry> {
-    let pass = pass(agent, info).map_err(Entry::Refused)?;
+    let pass = pass(agent, info).map_err(|trouble| match trouble.over {
+        true => Entry::SignedOut(trouble),
+        false => Entry::Refused(Refused::Failed(trouble.why)),
+    })?;
     let form = [("pass", pass.as_str())];
     match play::ask_network(agent, info, "network", &form) {
         Ok(play::Entered::In(signed)) => Ok(marked(signed)),
@@ -533,6 +532,7 @@ impl Launcher {
                 self.network.go(step)
             }
             Message::Close => {
+                self.then_play = false;
                 self.network.close();
                 Task::none()
             }
@@ -568,7 +568,10 @@ impl Launcher {
                 }
             }
             Message::Answered(..) => Task::none(),
-            Message::Enter => self.enter_network(),
+            Message::Enter => {
+                self.then_play = true;
+                self.enter_network()
+            }
             Message::Entered(server, answer) => {
                 self.signing_in = false;
                 let of = self.resuming.take();
@@ -579,7 +582,7 @@ impl Launcher {
                 let now = match &answer {
                     Ok(signed) => Some(Some(&signed.name)),
                     Err(Entry::New { .. }) => Some(None),
-                    Err(Entry::Refused(_)) => None,
+                    Err(Entry::Refused(_) | Entry::SignedOut(_)) => None,
                 };
                 if let (Some(of), Some(now)) = (&of, now)
                     && now != Some(of)
@@ -589,6 +592,13 @@ impl Launcher {
                 match answer {
                     Ok(signed) => self.sign_in_answered(Ok(signed)),
                     Err(Entry::Refused(refused)) => self.sign_in_answered(Err(refused)),
+                    Err(Entry::SignedOut(trouble)) => {
+                        self.settings.network = None;
+                        self.save();
+                        let task = self.network_page(Message::Open(Step::SignIn));
+                        self.network.trouble = Some(Trouble { over: false, ..trouble });
+                        task
+                    }
                     Err(Entry::New { claim, new }) => {
                         self.network.close();
                         (self.network.claim, self.network.new) = (claim, new);
@@ -637,7 +647,6 @@ impl Launcher {
             return Task::none();
         }
         if self.settings.network.is_none() {
-            self.then_play = false;
             return self.network_page(Message::Open(Step::SignIn));
         }
         (self.signing_in, self.trouble) = (true, None);
@@ -660,7 +669,8 @@ impl Launcher {
                 }
                 self.settings.network = Some(email);
                 self.save();
-                if self.takes_network() && self.asks_name() && !self.servers.open {
+                let goes_on = self.then_play || (self.asks_name() && !self.servers.open);
+                if self.takes_network() && goes_on {
                     self.network.close();
                     return self.enter_network();
                 }
@@ -900,7 +910,7 @@ pub fn view(app: &Launcher, step: Step) -> Part<'_> {
         .push(told)
         .push(form)
         .push(tick)
-        .push(row![foot, space::horizontal(), close].align_y(Alignment::Center))
+        .push(row![container(foot.wrap()).width(Length::Fill), close].align_y(Alignment::Start))
         .spacing(12);
     // A small window with large text has less room than the longest form takes.
     let card = scrollable(card.padding(iced::Padding::from([5, 5]).right(18))).style(look::scroll);
@@ -1000,9 +1010,40 @@ mod tests {
         assert_eq!(launcher.accounts(), ["nw_1"]);
         assert!(!is_marked(&server, "anna"));
 
+        let ended = Trouble { over: true, ..Trouble::plain(t!("network.signed_out")) };
+        launcher.then_play = true;
+        let _ =
+            launcher.update(send(Message::Entered(server.clone(), Err(Entry::SignedOut(ended)))));
+        assert_eq!(launcher.network.step, Some(Step::SignIn));
+        assert_eq!(launcher.accounts(), ["nw_1"], "a new sign-in plays it again");
+        press(&mut launcher, "", "network-ended.png");
+        assert!(launcher.then_play);
+        press(&mut launcher, "Close", "network-ended-close.png");
+        assert!(!launcher.then_play, "closed, so nothing starts later");
+
         let _ = launcher.update(send(Message::SignOut));
         assert!(launcher.accounts().is_empty() && !is_marked(&server, "nw_1"));
         assert_eq!(launcher.settings.network, None);
+    }
+
+    #[test]
+    fn a_network_players_account_page_asks_no_password() {
+        let own = tempfile::tempdir().unwrap();
+        let mut launcher = joining(own.path());
+        launcher.info.as_mut().unwrap().account = true;
+        launcher.settings.network = Some("someone@example.org".into());
+        let server = launcher.server.clone().unwrap();
+        let _ = launcher.sign_in_answered(Ok(Box::new(signed("nw_2", Some("Bert")))));
+        let _ = launcher.update(app::Message::Account(crate::account::Message::Show));
+        assert!(launcher.account.by_network);
+        assert_eq!(launcher.account.working, Some(crate::account::Act::Open));
+        press(&mut launcher, "", "network-account-tab.png");
+        let _ = launcher.update(app::Message::Account(crate::account::Message::Of("x".into())));
+        let _ = kept::forget(&server, "nw_2");
+
+        launcher.servers = crate::servers::tests::servers();
+        press(&mut launcher, "Network account", "network-servers-tab.png");
+        assert_eq!(launcher.network.step, Some(Step::Account));
     }
 
     #[test]
@@ -1049,12 +1090,18 @@ mod tests {
         launcher.info.as_mut().unwrap().network = Some("https://other.example.org".into());
         assert!(!launcher.offers_network());
         let info = launcher.info.clone().unwrap();
-        assert!(matches!(pass(&launcher.agent, &info), Err(Refused::Failed(_))));
+        assert!(pass(&launcher.agent, &info).is_err_and(|trouble| !trouble.over));
         let _ = launcher.update(send(Message::Open(Step::Account)));
         launcher.settings.network = Some("someone@example.org".into());
         press(&mut launcher, "", "network-account.png");
         assert_eq!(hidden("someone@example.org"), "so***@example.org");
         let _ = launcher.update(send(Message::Open(Step::SignIn)));
+        keys::tests::each_look(|shade, size, look| {
+            let _ = launcher.update(app::Message::Shade(shade));
+            let theme = launcher.theme.clone();
+            let mut window = keys::tests::Window::new(crate::view::view(&launcher), size);
+            window.save(&theme, &format!("network-sign-in-{look}"));
+        });
         press(&mut launcher, "I forgot my password", "network-sign-in.png");
         press(&mut launcher, "", "network-forgot.png");
     }
