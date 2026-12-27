@@ -117,9 +117,9 @@ pub fn newer(version: &str, than: &str) -> bool {
     number(version) > number(than)
 }
 
-/// A version as something to compare: `2026.12.01a` comes before `2026.12.01`, which comes before
-/// `2026.12.02a`. None for anything else.
-fn number(version: &str) -> Option<([u32; 3], u8)> {
+/// A version as something to compare. Every alpha (`2026.12.25a`) comes before every beta
+/// (`2026.12.01b`), and those before every version without a letter. None for anything else.
+fn number(version: &str) -> Option<(u8, [u32; 3])> {
     let digits = version.trim_end_matches(|c: char| c.is_ascii_lowercase());
     let letter = match &version.as_bytes()[digits.len()..] {
         [] => u8::MAX,
@@ -127,7 +127,7 @@ fn number(version: &str) -> Option<([u32; 3], u8)> {
         _ => return None,
     };
     let parts: Vec<u32> = digits.split('.').map(str::parse).collect::<Result<_, _>>().ok()?;
-    Some((parts.try_into().ok()?, letter))
+    Some((letter, parts.try_into().ok()?))
 }
 
 #[cfg(test)]
@@ -162,7 +162,7 @@ mod tests {
 
     #[test]
     fn versions_compare() {
-        let order = ["2026.12.01a", "2026.12.01b", "2026.12.01", "2026.12.02a", "2027.01.01a"];
+        let order = ["2026.12.01a", "2027.01.01a", "2026.12.01b", "2026.12.02b", "2026.12.01"];
         assert!(order.windows(2).all(|two| number(two[0]) < number(two[1])));
         assert!(number(VERSION).is_some());
         assert!(["", "2026.12", "latest", "2026.12.01ab"].iter().all(|v| number(v).is_none()));

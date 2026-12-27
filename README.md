@@ -4,7 +4,7 @@
 
 The Windows launcher for New Dawn, a private game server based on [LibreTRV](https://github.com/RickSteadX/LibreTRV). It installs the game, signs you in and starts it.
 
-It is an alpha version. Not affiliated with or endorsed by Gamigo or Trion Worlds.
+It is a beta version. Not affiliated with or endorsed by Gamigo or Trion Worlds.
 
 ## Get it
 
