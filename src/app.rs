@@ -52,14 +52,14 @@ pub fn run() -> iced::Result {
         let settings = settings.take();
         Launcher::boot(settings.unwrap_or_else(|| Settings::load(&settings::own_folder())))
     };
-    iced::application(boot, Launcher::update, view::view)
+    let app = iced::application(boot, Launcher::update, view::view)
         .title(Launcher::title)
         .theme(|launcher: &Launcher| launcher.theme.clone())
         .scale_factor(|launcher| launcher.settings.text.factor())
         .subscription(Launcher::subscription)
         .default_font(look::FONT)
-        .window(window)
-        .run()
+        .window(window);
+    look::FONTS.into_iter().fold(app, |app, font| app.font(font)).run()
 }
 
 const FIRST_PLACE: settings::Place =
@@ -452,7 +452,7 @@ impl Launcher {
     fn title(&self) -> String {
         match &self.info {
             Some(info) => t!("app.title", name = info.name),
-            None => "LibreTRV Launcher".to_owned(),
+            None => "New Dawn Launcher".to_owned(),
         }
     }
 
@@ -1483,7 +1483,7 @@ impl Launcher {
         let kernel = sysinfo::System::kernel_version().unwrap_or_default();
         let build = self.info.as_ref().map_or("unknown", |info| info.build.as_str());
         format!(
-            "LibreTRV Launcher {VERSION}\nWindows: {windows} ({kernel})\nLanguage: {}\nGame build: {build}, {state}\n\
+            "New Dawn Launcher {VERSION}\nWindows: {windows} ({kernel})\nLanguage: {}\nGame build: {build}, {state}\n\
              Folder: {}\nMods: {} on, {off} off, {own} accounts with mods of their own\n",
             texts::language().name(),
             game.display(),
@@ -2448,7 +2448,11 @@ pub mod tests {
     /// as `picture` first.
     pub fn press(launcher: &mut Launcher, words: &str, picture: &str) -> usize {
         let window: Simulator<Message> = Simulator::with_size(
-            iced::Settings { default_font: look::FONT, ..iced::Settings::default() },
+            iced::Settings {
+                default_font: look::FONT,
+                fonts: look::FONTS.map(Into::into).to_vec(),
+                ..iced::Settings::default()
+            },
             Size::new(1000.0, if launcher.settings_open { 800.0 } else { 640.0 }),
             view::view(launcher),
         );
@@ -2974,6 +2978,10 @@ pub mod tests {
                 keys::tests::Window::new(view::view(&launcher), size).save(&theme, &name);
             }
         }
+        launcher.info.as_mut().unwrap().name = "New Dawn".into();
+        let _ = launcher.update(Message::Theme(Pick::One(&seasons::ALL[0])));
+        let theme = launcher.theme.clone();
+        keys::tests::Window::new(view::view(&launcher), size).save(&theme, "own-banner");
     }
 
     #[test]

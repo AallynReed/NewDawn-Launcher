@@ -1,5 +1,7 @@
 //! Colours, type and the styles of the window's few controls.
 
+use std::sync::LazyLock;
+
 use iced::border::Radius;
 use iced::font::Weight;
 use iced::theme::palette::{Extended, Pair};
@@ -49,41 +51,41 @@ pub struct Colours {
 }
 
 pub const DARK: Colours = Colours {
-    ground: hex(0x101a16),
-    panel: hex(0x18251f),
-    field: hex(0x0c1411),
-    ink: hex(0xe5ede6),
-    ink_2: hex(0xa3b5a9),
-    line: hex(0x2b3d34),
-    edge: hex(0x698274),
-    board: hex(0x16382d),
-    board_hover: hex(0x205544),
-    lamp: hex(0xf3b63a),
-    lamp_hover: hex(0xffcb5e),
-    lamp_ink: hex(0x1c1a08),
-    mark: hex(0xf3b63a),
-    link: hex(0x93d3b4),
-    bad: hex(0xf2a79c),
-    lit: hex(0x3a3216),
+    ground: hex(0x1b1b4b),
+    panel: hex(0x25245e),
+    field: hex(0x0d1230),
+    ink: hex(0xffffff),
+    ink_2: hex(0xcfc0f0),
+    line: hex(0x3c3880),
+    edge: hex(0x8f86cc),
+    board: hex(0x4a1fa3),
+    board_hover: hex(0x5f2bc4),
+    lamp: hex(0xffc526),
+    lamp_hover: hex(0xffd95e),
+    lamp_ink: hex(0x0d1230),
+    mark: hex(0xffc526),
+    link: hex(0x7dbbff),
+    bad: hex(0xffadbb),
+    lit: hex(0x4a3b1e),
 };
 
 pub const LIGHT: Colours = Colours {
-    ground: hex(0xf3f6f2),
-    panel: hex(0xe6ede6),
+    ground: hex(0xf4f0fc),
+    panel: hex(0xe9e1f8),
     field: hex(0xffffff),
-    ink: hex(0x15211b),
-    ink_2: hex(0x46584e),
-    line: hex(0xc2cfc5),
-    edge: hex(0x6b7f73),
-    board: hex(0xcfe5d9),
-    board_hover: hex(0xb8d8c7),
-    lamp: hex(0xf3b63a),
-    lamp_hover: hex(0xffcb5e),
-    lamp_ink: hex(0x1c1a08),
-    mark: hex(0x7a5000),
-    link: hex(0x11603f),
-    bad: hex(0x9e2a1c),
-    lit: hex(0xfbeec4),
+    ink: hex(0x0d1230),
+    ink_2: hex(0x4c4a72),
+    line: hex(0xcdc2ea),
+    edge: hex(0x7d74a8),
+    board: hex(0xdccdfa),
+    board_hover: hex(0xcbb5f7),
+    lamp: hex(0xffc526),
+    lamp_hover: hex(0xffd95e),
+    lamp_ink: hex(0x0d1230),
+    mark: hex(0x7d4600),
+    link: hex(0x4a1fa3),
+    bad: hex(0xa3263f),
+    lit: hex(0xfff3b0),
 };
 
 /// What a colour is for; the theme in use says which one that is.
@@ -99,9 +101,22 @@ pub const MARK: Role = |colours| colours.mark;
 pub const BAD: Role = |colours| colours.bad;
 pub const LIT: Role = |colours| colours.lit;
 
-const ROUND: f32 = 4.0;
+const ROUND: f32 = 0.0;
 
 pub const FONT: Font = Font::with_name("Segoe UI");
+
+/// The font of titles, which has Latin letters only.
+const TITLES: Font = Font { weight: Weight::Bold, ..Font::with_name("Chakra Petch") };
+
+/// How large words have to be to stand in it.
+const TITLE: f32 = 18.0;
+
+/// The fonts that the launcher brings along.
+pub const FONTS: [&[u8]; 3] = [
+    include_bytes!("../assets/fonts/ChakraPetch-Bold.ttf"),
+    include_bytes!("../assets/fonts/Barlow-Regular.ttf"),
+    include_bytes!("../assets/fonts/Barlow-SemiBold.ttf"),
+];
 
 /// The font of the language that is spoken.
 pub fn font() -> Font {
@@ -123,7 +138,7 @@ pub fn theme(colours: &Colours) -> Theme {
         warning: colours.lamp,
         danger: colours.bad,
     };
-    Theme::custom_with_fn("LibreTRV", palette, |palette| {
+    Theme::custom_with_fn("New Dawn", palette, |palette| {
         let mut all = Extended::generate(palette);
         let pair = |color, text| Pair { color, text };
         all.background.base = pair(colours.ground, colours.ink);
@@ -177,12 +192,25 @@ pub fn ring(theme: &Theme) -> (Border, Border) {
 }
 
 pub fn strong<'a>(words: impl text::IntoFragment<'a>, size: f32) -> text::Text<'a> {
-    let font = Font { weight: Weight::Semibold, ..font() };
+    let latin = texts::language().font() == texts::LATIN;
+    let font = match latin && size >= TITLE {
+        true => TITLES,
+        false => Font { weight: Weight::Semibold, ..font() },
+    };
     label(words).size(size).font(font).line_height(1.3)
 }
 
 fn edge(colour: Color, width: f32) -> Border {
     Border { color: colour, width, radius: Radius::from(ROUND) }
+}
+
+/// The edge under the main button, as thick as it is high.
+fn raised(colour: Color, high: f32) -> Shadow {
+    Shadow {
+        color: mix(colour, hex(0x7a2e00), 0.42),
+        offset: iced::Vector::new(0.0, high),
+        blur_radius: 0.0,
+    }
 }
 
 fn pressed(fill: Color, ink: Color, border: Border) -> button::Style {
@@ -199,10 +227,15 @@ fn pressed(fill: Color, ink: Color, border: Border) -> button::Style {
 pub fn main_button(theme: &Theme, status: button::Status) -> button::Style {
     let c = of(theme);
     match status {
-        button::Status::Active | button::Status::Pressed => {
-            pressed(c.lamp, c.lamp_ink, edge(c.lamp, 0.0))
-        }
-        button::Status::Hovered => pressed(c.lamp_hover, c.lamp_ink, edge(c.lamp, 0.0)),
+        button::Status::Active => button::Style {
+            shadow: raised(c.lamp, 4.0),
+            ..pressed(c.lamp, c.lamp_ink, edge(c.lamp, 0.0))
+        },
+        button::Status::Pressed => pressed(c.lamp, c.lamp_ink, edge(c.lamp, 0.0)),
+        button::Status::Hovered => button::Style {
+            shadow: raised(c.lamp, 4.0),
+            ..pressed(c.lamp_hover, c.lamp_ink, edge(c.lamp, 0.0))
+        },
         button::Status::Disabled => pressed(c.panel, c.ink_2, edge(c.line, 1.0)),
     }
 }
@@ -334,7 +367,7 @@ pub fn dialog(theme: &Theme) -> container::Style {
     let c = of(theme);
     container::Style {
         background: Some(Background::Color(c.panel)),
-        border: Border { color: c.line, width: 1.0, radius: Radius::from(6.0) },
+        border: Border { color: c.line, width: 1.0, radius: Radius::from(ROUND) },
         ..container::Style::default()
     }
 }
@@ -374,6 +407,20 @@ fn shrunk(bytes: &[u8], wide: u32, high: u32) -> Option<iced::widget::image::Han
     let pixels = picture.to_rgba8();
     let (width, height) = pixels.dimensions();
     Some(iced::widget::image::Handle::from_rgba(width, height, pixels.into_raw()))
+}
+
+/// The launcher's own banner, for New Dawn itself while it has no other.
+pub fn own_banner() -> Option<iced::widget::image::Handle> {
+    static BANNER: LazyLock<Option<iced::widget::image::Handle>> =
+        LazyLock::new(|| picture(include_bytes!("../assets/banner.png")));
+    BANNER.clone()
+}
+
+/// The icon as a picture in the window.
+pub fn mark() -> Option<iced::widget::image::Handle> {
+    static MARK: LazyLock<Option<iced::widget::image::Handle>> =
+        LazyLock::new(|| shrunk(include_bytes!("../assets/icon.png"), 64, 64));
+    MARK.clone()
 }
 
 /// The window's icon, as `assets/icon.ico` has it.

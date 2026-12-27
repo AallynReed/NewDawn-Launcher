@@ -64,7 +64,7 @@ fn main() -> iced::Result {
         Err(why) => {
             log::Log::new(&own).error(&why, &[]);
             let told =
-                rfd::MessageDialog::new().set_title("LibreTRV Launcher").set_description(why);
+                rfd::MessageDialog::new().set_title("New Dawn Launcher").set_description(why);
             told.set_level(rfd::MessageLevel::Error).show();
             return Ok(());
         }

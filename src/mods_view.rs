@@ -399,11 +399,10 @@ pub fn tabs(app: &Launcher) -> Part<'_> {
         (count > 0).then(|| words(many!(count, "mods_view.updates", count), 13.0, look::MARK));
     let play = !app.mods_open && !app.shots.open && !app.account.open && !app.at_home();
     let shots = tab(t!("mods_view.screenshots"), app.shots.open, Message::ShowShots);
-    let tabs = row![tab(t!("mods_view.play"), play, Message::ShowMods(false))]
-        .push(home::heading(app))
-        .push(mods)
-        .push(news)
-        .push(shots);
+    let mark = look::mark().map(|mark| container(image(mark).width(32).height(32)).padding([0, 6]));
+    let play = tab(t!("mods_view.play"), play, Message::ShowMods(false));
+    let tabs =
+        row![].push(mark).push(play).push(home::heading(app)).push(mods).push(news).push(shots);
     let tabs = tabs.push(account_view::heading(app));
     let newer = app.newer.as_ref().map(|version| {
         let said = words(t!("mods_view.launcher_is_out", version), 14.0, look::INK);

@@ -357,6 +357,12 @@ pub mod tests {
 
     impl<'a, Message> Window<'a, Message> {
         pub fn new(content: impl Into<Element<'a, Message>>, size: Size) -> Self {
+            static FONTS: std::sync::Once = std::sync::Once::new();
+            FONTS.call_once(|| {
+                let system = iced::advanced::graphics::text::font_system();
+                let mut system = system.write().unwrap();
+                look::FONTS.into_iter().for_each(|font| system.load_font(font.into()));
+            });
             let renderer = <Renderer as Headless>::new(look::FONT, Pixels(16.0), None);
             let mut renderer = block_on(renderer).unwrap();
             let ui = UserInterface::build(content, size, Cache::default(), &mut renderer);

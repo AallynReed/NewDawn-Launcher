@@ -17,7 +17,7 @@ use crate::settings::{self, Settings};
 use crate::{VERSION, apart, install, kept, link, moving, one, pc, play};
 
 const ASKED: &str = "--uninstall";
-const TITLE: &str = "LibreTRV Launcher";
+const TITLE: &str = "New Dawn Launcher";
 
 /// Where Windows lists the apps of this user alone, which needs no admin rights.
 const APPS: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\LibreTRV Launcher";
@@ -37,7 +37,7 @@ fn list_at(key: &str, home: &Path) -> io::Result<()> {
     key.set_value("DisplayName", &TITLE)?;
     key.set_value("DisplayVersion", &VERSION)?;
     key.set_value("DisplayIcon", &exe)?;
-    key.set_value("Publisher", &"LibreTRV")?;
+    key.set_value("Publisher", &"New Dawn")?;
     key.set_value("InstallLocation", &home.parent().unwrap_or(home).display().to_string())?;
     key.set_value("UninstallString", &format!("\"{exe}\" {ASKED}"))?;
     key.set_value("NoModify", &1u32)?;
@@ -333,7 +333,7 @@ mod tests {
         let exe = own.join(install::NAME);
         let places = places.display().to_string();
         install::shortcuts(&exe, &places);
-        assert_eq!(names(Path::new(&places)), ["LibreTRV Launcher.lnk"]);
+        assert_eq!(names(Path::new(&places)), ["New Dawn Launcher.lnk"]);
 
         let links = Key::new("links");
         let opens = |path: &str| {
@@ -363,12 +363,35 @@ mod tests {
     }
 
     #[test]
+    fn the_shortcut_loses_its_old_name() {
+        let all = tempfile::tempdir().unwrap();
+        let places = all.path().display().to_string();
+        let old = all.path().join("LibreTRV Launcher.lnk");
+        let exe = all.path().join(install::NAME);
+        for (to, left) in [(&exe, 1), (&all.path().join("other.exe"), 2)] {
+            install::shortcuts(to, &places);
+            fs::rename(all.path().join("New Dawn Launcher.lnk"), &old).unwrap();
+            install::shortcuts(&exe, &places);
+            assert_eq!(names(all.path()).len(), left);
+        }
+        assert!(old.exists(), "it opens another program");
+        install::remove_shortcuts(&exe, &places).unwrap();
+        install::rename_shortcuts(&exe, &places);
+        assert_eq!(names(all.path()), ["LibreTRV Launcher.lnk"], "still another program's");
+        install::rename_shortcuts(&all.path().join("other.exe"), &places);
+        assert_eq!(names(all.path()), ["New Dawn Launcher.lnk"]);
+        fs::remove_file(all.path().join("New Dawn Launcher.lnk")).unwrap();
+        install::rename_shortcuts(&exe, &places);
+        assert!(names(all.path()).is_empty(), "the player removed it");
+    }
+
+    #[test]
     fn a_shortcut_to_something_else_stays() {
         let all = tempfile::tempdir().unwrap();
         let places = all.path().display().to_string();
         install::shortcuts(&all.path().join("other.exe"), &places);
         install::remove_shortcuts(&all.path().join(install::NAME), &places).unwrap();
-        assert_eq!(names(all.path()), ["LibreTRV Launcher.lnk"]);
+        assert_eq!(names(all.path()), ["New Dawn Launcher.lnk"]);
     }
 
     #[test]

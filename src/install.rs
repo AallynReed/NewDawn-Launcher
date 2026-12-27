@@ -15,23 +15,35 @@ pub const VERSION_FILE: &str = "version.txt";
 /// The desktop and the Start menu, as Windows calls them.
 pub const PLACES: &str = "Desktop|Programs";
 
-/// Opens the shortcut to `TRV_EXE` in each of `TRV_PLACES`: names of Windows' folders, or paths.
+/// Opens the shortcut to `TRV_EXE` in each of `TRV_PLACES`: names of Windows' folders, or paths. The
+/// second name is the one that it had before.
 const EACH_SHORTCUT: &str = "$ErrorActionPreference = 'Stop'
 $shell = New-Object -ComObject WScript.Shell
 foreach ($place in ($env:TRV_PLACES -split '\\|' | Where-Object { $_ })) {
   if (-not [IO.Path]::IsPathRooted($place)) { $place = [Environment]::GetFolderPath($place) }
-  $path = Join-Path $place 'LibreTRV Launcher.lnk'
-  $link = $shell.CreateShortcut($path)
+  foreach ($name in 'New Dawn Launcher', 'LibreTRV Launcher') {
+    $path = Join-Path $place ($name + '.lnk')
+    $link = $shell.CreateShortcut($path)
+    $ours = (Test-Path -LiteralPath $path) -and $env:TRV_EXE, $env:TRV_LONG -contains $link.TargetPath
 ";
 
-const MAKE: &str = "  $link.TargetPath = $env:TRV_EXE
-  $link.WorkingDirectory = Split-Path $env:TRV_EXE
-  $link.Save()
+const MAKE: &str = "    if ($name -eq 'New Dawn Launcher') {
+      $link.TargetPath = $env:TRV_EXE
+      $link.WorkingDirectory = Split-Path $env:TRV_EXE
+      $link.Save()
+    } elseif ($ours) {
+      Remove-Item -LiteralPath $path
+    }
+  }
 }";
 
-const REMOVE: &str =
-    "  if ((Test-Path -LiteralPath $path) -and $env:TRV_EXE, $env:TRV_LONG -contains $link.TargetPath) {
-    Remove-Item -LiteralPath $path
+const RENAME: &str = "    if ($ours -and $name -ne 'New Dawn Launcher') {
+      Move-Item -Force -LiteralPath $path -Destination (Join-Path $place 'New Dawn Launcher.lnk')
+    }
+  }
+}";
+
+const REMOVE: &str = "    if ($ours) { Remove-Item -LiteralPath $path }
   }
 }";
 
@@ -45,7 +57,11 @@ pub fn settle() -> bool {
     let own = settings::own_folder();
     let home = own.join(NAME);
     if is_home() {
-        let _ = fs::write(own.join(VERSION_FILE), VERSION);
+        let file = own.join(VERSION_FILE);
+        if fs::read_to_string(&file).is_ok_and(|before| before.trim() != VERSION) {
+            rename_shortcuts(&home, PLACES);
+        }
+        let _ = fs::write(file, VERSION);
         if let Err(error) = uninstall::list(&home) {
             let why = t!("install.the_launcher_is_not_among_windows", error);
             log::Log::new(&own).error(&why, &[]);
@@ -89,6 +105,11 @@ pub fn is_home() -> bool {
 
 pub fn shortcuts(home: &Path, places: &str) {
     let _ = each_shortcut(MAKE, home, places);
+}
+
+/// Gives the shortcuts to `home` their new name, and makes none that the player removed.
+pub fn rename_shortcuts(home: &Path, places: &str) {
+    let _ = each_shortcut(RENAME, home, places);
 }
 
 /// Removes the shortcuts to `home`, and no other of the same name.

@@ -29,10 +29,9 @@ const fn falls(colours: [u32; 3], size: f32, speed: f32, sway: f32) -> Option<Fa
 #[derive(Debug, PartialEq)]
 pub struct Season {
     pub key: &'static str,
-    /// The main button's colour.
-    lamp: u32,
-    /// The board behind the banner, in the dark and in the light.
-    board: (u32, u32),
+    /// An event's main button, and its board in the dark and in the light. The seasons of the
+    /// year keep the launcher's own.
+    own: Option<(u32, (u32, u32))>,
     /// The blocks of land on the board, from the top one down.
     pub land: [Color; 3],
     pub falls: Option<Falls>,
@@ -46,7 +45,11 @@ const fn season(
     falls: Option<Falls>,
 ) -> Season {
     let land = [hex(land[0]), hex(land[1]), hex(land[2])];
-    Season { key, lamp, board, land, falls }
+    Season { key, own: Some((lamp, board)), land, falls }
+}
+
+const fn of_year(key: &'static str, land: [u32; 3], falls: Option<Falls>) -> Season {
+    Season { own: None, ..season(key, 0, (0, 0), land, falls) }
 }
 
 const SNOWY: [u32; 3] = [0xb4cfe0, 0xa3c0d4, 0x8dacc3];
@@ -55,10 +58,10 @@ const SAGE: [u32; 3] = [0xa5ab7e, 0x8f9268, 0x8a6a4c];
 const BEACH: [u32; 3] = [0xefdeb8, 0xdcc398, 0xc7ab7d];
 
 pub const ALL: [Season; 14] = [
-    season("winter", 0x8ec9ea, (0x1b3346, 0xcfe2ee), SNOWY, SNOW),
-    season("spring", 0xf0a3bf, (0x1f3d2a, 0xd3ead0), GRASS, PETALS),
-    season("summer", 0xf7c948, (0x114049, 0xc9ecec), BEACH, None),
-    season("autumn", 0xe58a3c, (0x43291a, 0xf0dcc4), SAGE, LEAVES),
+    of_year("winter", SNOWY, SNOW),
+    of_year("spring", GRASS, PETALS),
+    of_year("summer", BEACH, None),
+    of_year("autumn", SAGE, LEAVES),
     season("renewus", 0xe2b35e, (0x1d3350, 0xd6e2ef), SNOWY, SNOW),
     season("lunar", 0xf2c14e, (0x5a1a1c, 0xf6d5cd), [0xa9b0a2, 0x8f978b, 0x7a8177], PETALS),
     season("hearts", 0xf58ac9, (0x47203c, 0xf8d6e8), [0x6b4c50, 0x5d4045, 0x53383d], HEARTS),
@@ -150,8 +153,9 @@ impl Season {
     /// This season's colours, made from its lamp and board and kept readable.
     pub fn colours(&self, light: bool) -> Colours {
         let base = if light { LIGHT } else { DARK };
-        let lamp = hex(self.lamp);
-        let board = hex(if light { self.board.1 } else { self.board.0 });
+        let Some((lamp, board)) = self.own else { return base };
+        let lamp = hex(lamp);
+        let board = hex(if light { board.1 } else { board.0 });
         let tint = |colour| mix(colour, board, if light { 0.2 } else { 0.14 });
         let (ground, panel, field) = (tint(base.ground), tint(base.panel), base.field);
         // On the way to the ink a colour becomes readable at some point.

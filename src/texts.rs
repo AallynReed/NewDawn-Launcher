@@ -58,6 +58,9 @@ use Language::{
 pub const ALL: [Language; 10] =
     [German, English, Spanish, French, Portuguese, Russian, Thai, Chinese, Japanese, Korean];
 
+/// The launcher's own font, which has Latin letters only.
+pub const LATIN: &str = "Barlow";
+
 impl Language {
     /// What its speakers call it.
     pub fn name(self) -> &'static str {
@@ -78,11 +81,12 @@ impl Language {
     /// The font of Windows that draws it as its readers expect.
     pub fn font(self) -> &'static str {
         match self {
+            Russian => "Segoe UI",
             Japanese => "Yu Gothic UI",
             Korean => "Malgun Gothic",
             Thai => "Leelawadee UI",
             Chinese => "Microsoft YaHei UI",
-            _ => "Segoe UI",
+            _ => LATIN,
         }
     }
 
