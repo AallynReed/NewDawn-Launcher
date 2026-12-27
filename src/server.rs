@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use ureq::Agent;
 
 use crate::discord;
@@ -58,6 +58,9 @@ pub struct ServerInfo {
     /// it the calendar says.
     #[serde(default)]
     pub theme: Option<String>,
+    /// The server's own colours for the launcher.
+    #[serde(default, deserialize_with = "colours")]
+    pub colours: Option<Colours>,
     /// The application id that Discord shows the server under. Without it there is no status.
     #[serde(default, deserialize_with = "discord_app")]
     pub discord_app: Option<String>,
@@ -115,6 +118,30 @@ fn next_build<'de, D: Deserializer<'de>>(from: D) -> Result<Option<String>, D::E
         |build: &&str| !build.is_empty() && !build.starts_with('.') && build.chars().all(plain);
     let build = serde_json::Value::deserialize(from)?;
     Ok(build.as_str().filter(is_build).map(str::to_owned))
+}
+
+/// The accent and the main colour that a server picked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Colours {
+    #[serde(serialize_with = "written")]
+    pub accent: u32,
+    #[serde(serialize_with = "written")]
+    pub main: u32,
+}
+
+fn written<S: Serializer>(colour: &u32, to: S) -> Result<S::Ok, S::Error> {
+    to.serialize_str(&format!("#{colour:06x}"))
+}
+
+/// Colours that cannot be read are none.
+fn colours<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Colours>, D::Error> {
+    let given = serde_json::Value::deserialize(from)?;
+    let read = |name: &str| {
+        let digits = given[name].as_str()?.strip_prefix('#')?;
+        let plain = digits.len() == 6 && digits.bytes().all(|b| b.is_ascii_hexdigit());
+        plain.then(|| u32::from_str_radix(digits, 16).ok())?
+    };
+    Ok(read("accent").zip(read("main")).map(|(accent, main)| Colours { accent, main }))
 }
 
 impl ServerInfo {
@@ -250,6 +277,7 @@ mod tests {
             account: false,
             bug_reports: false,
             theme: None,
+            colours: None,
             discord_app: None,
             next_build: None,
             news: Vec::new(),

@@ -493,6 +493,11 @@ impl Launcher {
         self.paint();
     }
 
+    /// What the server says of its look.
+    fn dress(&self) -> Option<(Option<String>, Option<server::Colours>)> {
+        self.info.as_ref().map(|info| (info.theme.clone(), info.colours))
+    }
+
     fn paint(&mut self) {
         let light = match self.settings.shade {
             Shade::Dark => false,
@@ -501,9 +506,11 @@ impl Launcher {
         };
         let server = self.info.as_ref().and_then(|info| info.theme.as_deref());
         let season = self.settings.theme.season(server, chrono::Utc::now());
+        let own = self.info.as_ref().and_then(|info| info.colours);
         // An event changes the colours only for a player who picked it.
-        let colours = match self.settings.theme {
-            Pick::One(season) => season.colours(light),
+        let colours = match (self.settings.theme, own) {
+            (Pick::One(season), _) => season.colours(light),
+            (_, Some(own)) => seasons::of_server(look::hex(own.accent), look::hex(own.main), light),
             _ if light => look::LIGHT,
             _ => look::DARK,
         };
@@ -1339,14 +1346,14 @@ impl Launcher {
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
         let before = (self.trouble.clone(), self.mods.trouble.clone(), self.shots.trouble.clone());
-        let theme = self.info.as_ref().and_then(|info| info.theme.clone());
+        let theme = self.dress();
         let task = self.act(message);
         let task = Task::batch([task, self.play_next()]);
         let task = Task::batch([task, self.go_ahead()]);
         self.discord.show(self.status());
-        let named = self.info.as_ref().and_then(|info| info.theme.clone());
-        if named != theme {
+        if self.dress() != theme {
             self.paint();
+            let named = self.info.as_ref().and_then(|info| info.theme.clone());
             if let Some(unknown) = named.filter(|key| seasons::by_key(key).is_none()) {
                 self.say(&format!("The server names a theme that is not known: {unknown:.40}."));
             }
@@ -2963,6 +2970,15 @@ pub mod tests {
             assert_eq!(launcher.season.map(|season| season.key), Some(shown));
             assert_eq!(launcher.theme, plain, "the server's event keeps the launcher's colours");
         }
+        info.name = "Red Hill".into();
+        info.colours = serde_json::from_str::<ServerInfo>(
+            r##"{"name":"","login":"","game":"","build":"","colours":{"accent":"#ff4030","main":"#701010"}}"##,
+        )
+        .unwrap()
+        .colours;
+        let server = launcher.server.clone().unwrap();
+        let _ = launcher.update(Message::Looked(server, Ok(Box::new(info)), Ok(None)));
+        assert!(launcher.theme != plain && launcher.title().contains("Red Hill"));
         launcher.settings_open = false;
         launcher.still = false;
         assert!(launcher.moves());

@@ -378,6 +378,7 @@ mod tests {
             account: false,
             bug_reports: false,
             theme: None,
+            colours: None,
             discord_app: None,
             next_build: None,
             news: Vec::new(),

@@ -152,37 +152,62 @@ impl Season {
 
     /// This season's colours, made from its lamp and board and kept readable.
     pub fn colours(&self, light: bool) -> Colours {
-        let base = if light { LIGHT } else { DARK };
-        let Some((lamp, board)) = self.own else { return base };
-        let lamp = hex(lamp);
-        let board = hex(if light { board.1 } else { board.0 });
-        let tint = |colour| mix(colour, board, if light { 0.2 } else { 0.14 });
-        let (ground, panel, field) = (tint(base.ground), tint(base.panel), base.field);
-        // On the way to the ink a colour becomes readable at some point.
-        let on = |colour, grounds: &[Color], least: f32| {
-            let steps = (0..=20).map(|step| mix(colour, base.ink, step as f32 / 20.0));
-            let reads = |ink: &Color| grounds.iter().all(|at| contrast(*ink, *at) >= least);
-            steps.into_iter().find(reads).unwrap_or(base.ink)
-        };
-        let back = [ground, panel, field];
-        Colours {
-            ground,
-            panel,
-            field,
-            ink: base.ink,
-            ink_2: on(tint(base.ink_2), &back, 5.0),
-            line: mix(base.line, board, 0.5),
-            edge: on(base.edge, &back, 3.2),
-            board,
-            board_hover: mix(board, if light { Color::BLACK } else { Color::WHITE }, 0.09),
-            lamp,
-            lamp_hover: mix(lamp, Color::WHITE, 0.25),
-            lamp_ink: base.lamp_ink,
-            mark: on(lamp, &back, 4.8),
-            link: on(mix(lamp, base.link, 0.35), &back, 5.0),
-            bad: on(base.bad, &back, 4.8),
-            lit: mix(ground, lamp, if light { 0.28 } else { 0.2 }),
+        match self.own {
+            Some((lamp, board)) => {
+                made(hex(lamp), hex(if light { board.1 } else { board.0 }), light)
+            }
+            None if light => LIGHT,
+            None => DARK,
         }
+    }
+}
+
+/// The colours of a server that picked `accent` and `main`, moved as far as words need it.
+pub fn of_server(accent: Color, main: Color, light: bool) -> Colours {
+    let base = if light { LIGHT } else { DARK };
+    let toward = |from: Color, to: Color, good: &dyn Fn(Color) -> bool| {
+        let mut steps = (0..=50).map(|step| mix(from, to, step as f32 / 50.0));
+        steps.find(|colour| good(*colour)).unwrap_or(to)
+    };
+    let lamp = toward(accent, Color::WHITE, &|lamp| contrast(base.lamp_ink, lamp) >= 4.6);
+    let end = if light { Color::WHITE } else { Color::BLACK };
+    let board = toward(main, end, &|board| {
+        let made = made(lamp, board, light);
+        [made.board, made.board_hover, made.lit, made.ground, made.panel]
+            .iter()
+            .all(|at| contrast(base.ink, *at) >= 5.5)
+    });
+    made(lamp, board, light)
+}
+
+fn made(lamp: Color, board: Color, light: bool) -> Colours {
+    let base = if light { LIGHT } else { DARK };
+    let tint = |colour| mix(colour, board, if light { 0.2 } else { 0.14 });
+    let (ground, panel, field) = (tint(base.ground), tint(base.panel), base.field);
+    // On the way to the ink a colour becomes readable at some point.
+    let on = |colour, grounds: &[Color], least: f32| {
+        let steps = (0..=20).map(|step| mix(colour, base.ink, step as f32 / 20.0));
+        let reads = |ink: &Color| grounds.iter().all(|at| contrast(*ink, *at) >= least);
+        steps.into_iter().find(reads).unwrap_or(base.ink)
+    };
+    let back = [ground, panel, field];
+    Colours {
+        ground,
+        panel,
+        field,
+        ink: base.ink,
+        ink_2: on(tint(base.ink_2), &back, 5.0),
+        line: mix(base.line, board, 0.5),
+        edge: on(base.edge, &back, 3.2),
+        board,
+        board_hover: mix(board, if light { Color::BLACK } else { Color::WHITE }, 0.09),
+        lamp,
+        lamp_hover: mix(lamp, Color::WHITE, 0.25),
+        lamp_ink: base.lamp_ink,
+        mark: on(lamp, &back, 4.8),
+        link: on(mix(lamp, base.link, 0.35), &back, 5.0),
+        bad: on(base.bad, &back, 4.8),
+        lit: mix(ground, lamp, if light { 0.28 } else { 0.2 }),
     }
 }
 
@@ -192,6 +217,24 @@ mod tests {
 
     use super::*;
     use crate::look::tests::assert_readable;
+
+    #[test]
+    fn any_server_colours_are_readable() {
+        let steps = [0x00, 0x40, 0x80, 0xc0, 0xff];
+        let all: Vec<u32> = steps
+            .iter()
+            .flat_map(|r| steps.iter().map(move |g| (r, g)))
+            .flat_map(|(r, g)| steps.iter().map(move |b| r << 16 | g << 8 | b))
+            .collect();
+        for main in &all {
+            for accent in &all {
+                for light in [false, true] {
+                    let colours = of_server(hex(*accent), hex(*main), light);
+                    assert_readable(&colours, &format!("{accent:06x} {main:06x} {light}"));
+                }
+            }
+        }
+    }
 
     #[test]
     fn every_season_is_readable() {
