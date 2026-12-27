@@ -8,7 +8,7 @@ It is a beta version. Not affiliated with or endorsed by Gamigo or Trion Worlds.
 
 ## Get it
 
-1. Download `LibreTRV-Launcher.exe` from the [releases](https://github.com/AallynReed/NewDawn-Launcher/releases)
+1. Download the launcher from the [releases](https://github.com/AallynReed/NewDawn-Launcher/releases)
 2. Press Install
 3. Sign in and press Play
 
@@ -22,7 +22,8 @@ It is a beta version. Not affiliated with or endorsed by Gamigo or Trion Worlds.
 - **Live news:** players online, events and contest winners
 - **Screenshots:** view, copy and delete them
 - **Account page:** password, email and 2FA
-- **More servers:** each with its own game and accounts
+- **Servers:** find one in the list by name, tag, region or players, each with its own game and accounts
+- **Network account:** one account for every server that takes it
 - **Themes:** dark, light and seasonal
 - **10 languages**
 - **Private:** your password is never saved
