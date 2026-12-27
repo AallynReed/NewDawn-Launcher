@@ -66,7 +66,7 @@ pub const DARK: Colours = Colours {
     mark: hex(0xffc526),
     link: hex(0x7dbbff),
     bad: hex(0xffadbb),
-    lit: hex(0x4a3b1e),
+    lit: hex(0x35207a),
 };
 
 pub const LIGHT: Colours = Colours {

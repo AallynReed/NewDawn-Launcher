@@ -501,10 +501,11 @@ impl Launcher {
         };
         let server = self.info.as_ref().and_then(|info| info.theme.as_deref());
         let season = self.settings.theme.season(server, chrono::Utc::now());
-        let colours = match season {
-            Some(season) => season.colours(light),
-            None if light => look::LIGHT,
-            None => look::DARK,
+        // An event changes the colours only for a player who picked it.
+        let colours = match self.settings.theme {
+            Pick::One(season) => season.colours(light),
+            _ if light => look::LIGHT,
+            _ => look::DARK,
         };
         (self.season, self.light) = (season, light);
         self.theme = look::theme(&colours);
@@ -2960,6 +2961,7 @@ pub mod tests {
             let year = seasons::of_the_year(chrono::Utc::now()).key;
             let shown = if shown.is_empty() { year } else { shown };
             assert_eq!(launcher.season.map(|season| season.key), Some(shown));
+            assert_eq!(launcher.theme, plain, "the server's event keeps the launcher's colours");
         }
         launcher.settings_open = false;
         launcher.still = false;
@@ -2980,10 +2982,21 @@ pub mod tests {
                 keys::tests::Window::new(view::view(&launcher), size).save(&theme, &name);
             }
         }
-        launcher.info.as_mut().unwrap().name = "New Dawn".into();
-        let _ = launcher.update(Message::Theme(Pick::One(&seasons::ALL[0])));
-        let theme = launcher.theme.clone();
-        keys::tests::Window::new(view::view(&launcher), size).save(&theme, "own-banner");
+        let info = launcher.info.as_mut().unwrap();
+        info.name = "New Dawn".into();
+        info.theme = Some("snowfest".into());
+        let _ = launcher.update(Message::Theme(Pick::Automatic));
+        for (shade, name) in [(Shade::Dark, "own-dark"), (Shade::Light, "own-light")] {
+            let _ = launcher.update(Message::Shade(shade));
+            for (notice, name) in [
+                (None, name.to_owned()),
+                (Some("The server restarts at 22:00."), format!("{name}-notice")),
+            ] {
+                launcher.info.as_mut().unwrap().notice = notice.map(str::to_owned);
+                let theme = launcher.theme.clone();
+                keys::tests::Window::new(view::view(&launcher), size).save(&theme, &name);
+            }
+        }
     }
 
     #[test]
