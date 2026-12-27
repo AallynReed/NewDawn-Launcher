@@ -934,6 +934,9 @@ mod tests {
 
     fn joining(own: &std::path::Path) -> Launcher {
         let mut launcher = ready(own);
+        // The tests run at once and share what Windows keeps.
+        let folder = own.file_name().unwrap().to_string_lossy().replace('.', "");
+        launcher.server = Some(format!("https://test-{folder}.invalid"));
         let info = launcher.info.as_mut().unwrap();
         info.network = site().map(str::to_owned);
         info.join = Some("open".into());
