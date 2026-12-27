@@ -54,6 +54,8 @@ pub struct Settings {
     pub recent: Vec<Saved>,
     /// Whether the Servers tab leaves out how long the way to a server is.
     pub no_ping: bool,
+    /// The address of the Network account that is signed in (`crate::network`).
+    pub network: Option<String>,
     /// The bug reports sent, the newest first (`crate::bug`).
     pub bugs: Vec<Sent>,
     /// The file was there and neither it nor the copy before it could be read.
@@ -188,6 +190,7 @@ impl Default for Settings {
             keep: true,
             discord: false,
             ahead: true,
+            network: None,
             bugs: Vec::new(),
             favourites: Vec::new(),
             recent: Vec::new(),

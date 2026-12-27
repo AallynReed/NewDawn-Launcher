@@ -31,8 +31,8 @@ use crate::settings::{self, Settings, Shade, TextSize};
 use crate::shots::{self, Shots};
 use crate::texts::{self, Language};
 use crate::{
-    VERSION, apart, bug, home, kept, keys, link, look, moving, one, pc, servers, share, update,
-    view,
+    VERSION, apart, bug, home, kept, keys, link, look, moving, network, one, pc, servers, share,
+    update, view,
 };
 
 /// A sign-in is good for 12 hours on the server; the launcher asks again a little before.
@@ -156,6 +156,9 @@ pub enum Message {
     Mods(mods::Message),
     Link(link::Message),
     Bug(bug::Message),
+    Network(network::Message),
+    /// Shows the sign-in with an account of the server's own.
+    OwnForm,
     Servers(servers::Message),
     /// Whether the Servers tab times the way to each server.
     Pings(bool),
@@ -257,7 +260,7 @@ struct Away {
 }
 
 pub struct Launcher {
-    agent: Agent,
+    pub agent: Agent,
     own: PathBuf,
     log: Log,
     pub settings: Settings,
@@ -313,7 +316,7 @@ pub struct Launcher {
     /// The sign-in form is open though there are accounts.
     adding: bool,
     /// Starts the game as soon as the sign-in is there.
-    then_play: bool,
+    pub then_play: bool,
     pub games: Vec<Game>,
     discord: Discord,
     /// The account whose game crashed last.
@@ -334,6 +337,9 @@ pub struct Launcher {
     pub mods_open: bool,
     pub home: home::Home,
     pub servers: servers::Servers,
+    pub network: network::Page,
+    /// The player signs in with an account of the server's own, though it takes the Network's.
+    pub own_form: bool,
     pub shots: Shots,
     pub account: account::Page,
     /// The accounts that still have to start, one after the other.
@@ -441,6 +447,8 @@ impl Launcher {
             mods_open: false,
             home: home::Home::default(),
             servers: servers::Servers::new(),
+            network: network::Page::default(),
+            own_form: false,
             shots: Shots::default(),
             account: account::Page::default(),
             queue: VecDeque::new(),
@@ -532,6 +540,7 @@ impl Launcher {
             && self.games.is_empty()
             && !self.settings_open
             && !self.bug.open
+            && self.network.step.is_none()
     }
 
     /// The window's place now, to write down when it closes.
@@ -694,7 +703,7 @@ impl Launcher {
         Task::none()
     }
 
-    fn save(&mut self) {
+    pub fn save(&mut self) {
         if let Err(why) = self.settings.save(&self.own) {
             self.trouble = Some((Place::Files, why));
         }
@@ -874,7 +883,7 @@ impl Launcher {
         })
     }
 
-    fn sign_in(&mut self) -> Task<Message> {
+    pub fn sign_in(&mut self) -> Task<Message> {
         let Some(info) = self.info.clone() else {
             return Task::none();
         };
@@ -922,6 +931,7 @@ impl Launcher {
             self.account.leave(&self.agent, self.info.as_ref());
         }
         let token = kept::load(self.server.as_deref().unwrap_or_default(), name);
+        let token = token.filter(|token| token.as_str() != network::MARK);
         if let (Some(token), Some(info)) = (token, self.info.clone()) {
             let agent = self.agent.clone();
             std::thread::spawn(move || play::sign_out(&agent, &info, &token));
@@ -1026,7 +1036,7 @@ impl Launcher {
         self.asks_code = None;
     }
 
-    fn forget(&mut self, name: &str) {
+    pub fn forget(&mut self, name: &str) {
         let server = self.server.clone().unwrap_or_default();
         self.settings.drop_account(&server, name);
         self.save();
@@ -1073,6 +1083,7 @@ impl Launcher {
             let (agent, info) = (self.agent.clone(), info.clone());
             work(move || {
                 let token = kept::load(&server, &name);
+                let token = token.filter(|token| token.as_str() != network::MARK);
                 let signed = token.and_then(|token| play::resume(&agent, &info, &token).ok());
                 Message::Shown(server, name, signed.and_then(|signed| signed.shown))
             })
@@ -1082,6 +1093,11 @@ impl Launcher {
     /// Whether the window asks for a name and password, not for one of the accounts.
     pub fn asks_name(&self) -> bool {
         self.adding || self.accounts().is_empty()
+    }
+
+    /// Whether the window offers to play with the Network account.
+    pub fn offers_network(&self) -> bool {
+        self.takes_network() && self.asks_name() && !self.own_form && self.asks_code.is_none()
     }
 
     /// Where the server's public API is.
@@ -1183,6 +1199,14 @@ impl Launcher {
         self.trouble = None;
         if let Some(token) = kept::load(self.server.as_deref().unwrap_or_default(), &name) {
             self.then_play = true;
+            if token.as_str() == network::MARK {
+                self.resuming = Some(name);
+                let task = self.enter_network();
+                if !self.signing_in {
+                    self.resuming = None;
+                }
+                return task;
+            }
             return self.resume(name, token);
         }
         let passing = self.passing.iter().find(|session| session.signed.name == name);
@@ -1192,7 +1216,7 @@ impl Launcher {
         self.forget(&name);
         self.name = name;
         self.name_hidden = true;
-        self.adding = true;
+        (self.adding, self.own_form) = (true, true);
         let why = t!("app.type_this_accounts_password_once_more");
         self.fail(Place::SignIn, why.into()).chain(operation::focus("password"))
     }
@@ -1392,6 +1416,10 @@ impl Launcher {
                 self.progress.stop.store(true, Ordering::Relaxed);
                 Task::none()
             }
+            Files::Ready if self.offers_network() => {
+                self.then_play = true;
+                self.enter_network()
+            }
             Files::Ready if self.asks_name() => {
                 self.then_play = true;
                 self.sign_in()
@@ -1487,7 +1515,8 @@ impl Launcher {
         self.home = home::Home::default();
         (self.mods_open, self.shots.open, self.adding) = (false, false, false);
         self.servers.open = false;
-        self.signing_up = false;
+        (self.signing_up, self.own_form) = (false, false);
+        self.network = network::Page::default();
         (self.newer, self.trouble, self.crashed) = (None, None, None);
         (self.mods_of, self.assign) = (None, None);
         (self.then_play, self.then_arrange, self.bare) = (false, false, false);
@@ -1510,6 +1539,7 @@ impl Launcher {
         let mut names: Vec<&str> = kept.map(|account| account.name.as_str()).collect();
         names.extend(self.accounts());
         names.extend([self.settings.name.as_str(), self.name.trim()]);
+        names.extend(self.settings.network.as_deref());
         names
     }
 
@@ -1720,7 +1750,9 @@ impl Launcher {
             Message::ShowAccounts => {
                 self.signing_up = false;
                 self.trouble = None;
-                self.adding = false;
+                // From the server's own sign-in back to the choice, and from there to the accounts.
+                self.adding &= self.own_form && self.takes_network();
+                self.own_form = false;
                 self.end_code();
             }
             Message::Called => {
@@ -1731,10 +1763,15 @@ impl Launcher {
             }
             Message::AddAccount => {
                 self.trouble = None;
-                self.adding = true;
+                (self.adding, self.own_form) = (true, false);
                 self.name.clear();
                 self.name_hidden = false;
                 self.end_code();
+                return operation::focus("name");
+            }
+            Message::Network(message) => return self.network_page(message),
+            Message::OwnForm => {
+                self.own_form = true;
                 return operation::focus("name");
             }
             Message::SignUp(page) => {
@@ -2321,7 +2358,7 @@ impl Launcher {
         self.settings.current.is_some() || self.settings.server == self.server
     }
 
-    fn sign_in_answered(&mut self, answer: Result<Box<SignedIn>, Refused>) -> Task<Message> {
+    pub fn sign_in_answered(&mut self, answer: Result<Box<SignedIn>, Refused>) -> Task<Message> {
         self.signing_in = false;
         let resuming = self.resuming.take();
         let play = std::mem::take(&mut self.then_play);
@@ -2349,7 +2386,7 @@ impl Launcher {
                             }
                             self.name = name;
                             self.name_hidden = true;
-                            self.adding = true;
+                            (self.adding, self.own_form) = (true, true);
                         }
                         why
                     }
@@ -2357,7 +2394,7 @@ impl Launcher {
                 return self.fail(Place::SignIn, why).chain(operation::focus("password"));
             }
         };
-        (self.adding, self.signing_up) = (false, false);
+        (self.adding, self.signing_up, self.own_form) = (false, false, false);
         self.end_code();
         self.trouble = None;
         self.name.clear();
@@ -2425,10 +2462,15 @@ impl Launcher {
         match key {
             Named::Tab => {
                 let over = self.settings_open || self.link.is_some() || self.bug.open;
+                let over = over || self.network.step.is_some();
                 return keys::step(modifiers.shift(), over);
             }
             Named::ArrowDown | Named::ArrowUp | Named::PageDown | Named::PageUp
-                if self.at_home() && self.link.is_none() && !self.bug.open =>
+                if self.at_home()
+                    && self.link.is_none()
+                    && !self.bug.open
+                    && self.network.step.is_none()
+                    && self.network.step.is_none() =>
             {
                 let by = match key {
                     Named::ArrowDown => 60.0,
@@ -2441,6 +2483,10 @@ impl Launcher {
             Named::Escape if self.link.is_some() => self.link = None,
             // Whatever the window asks over the rest, Enter is no answer to it and starts no game.
             Named::Enter if self.link.is_some() || self.bug.open => {}
+            Named::Enter if self.network.step.is_some() => {}
+            Named::Escape if self.network.step.is_some() => {
+                return self.network_page(network::Message::Close);
+            }
             Named::Escape if self.bug.open => self.bug.open = false,
             Named::Escape if self.account.open && !self.settings_open => {
                 return self.account_page(account::Message::Fold);
@@ -2495,7 +2541,7 @@ fn ticks(every: u64) -> impl iced::futures::Stream<Item = ()> {
 }
 
 /// Opens `url` in the browser.
-fn open(url: &str) {
+pub fn open(url: &str) {
     if server::secure(url).is_ok() && !cfg!(test) {
         let _ = std::process::Command::new("explorer.exe").arg(url).spawn();
     }

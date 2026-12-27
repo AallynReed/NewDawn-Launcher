@@ -78,6 +78,22 @@ impl Language {
         }
     }
 
+    /// Its name on the web.
+    pub fn tag(self) -> &'static str {
+        match self {
+            English => "en",
+            German => "de",
+            Spanish => "es",
+            French => "fr",
+            Japanese => "ja",
+            Korean => "ko",
+            Portuguese => "pt-PT",
+            Russian => "ru",
+            Thai => "th",
+            Chinese => "zh-CN",
+        }
+    }
+
     /// The font of Windows that draws it as its readers expect.
     pub fn font(self) -> &'static str {
         match self {

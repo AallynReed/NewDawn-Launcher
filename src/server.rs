@@ -44,6 +44,12 @@ pub struct ServerInfo {
     /// The page to make an account at, when the server takes sign-ups there.
     #[serde(default)]
     pub sign_up: Option<String>,
+    /// `open` or `invite` when an account can be made in the launcher too.
+    #[serde(default)]
+    pub join: Option<String>,
+    /// The Network whose accounts the server takes.
+    #[serde(default)]
+    pub network: Option<String>,
     /// The address that `/api/v1/` of the server's public API follows. Without it there is no
     /// Home tab.
     #[serde(default)]
@@ -159,6 +165,11 @@ fn colours<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Colours>, D::Err
 }
 
 impl ServerInfo {
+    /// Whether an account is made for an invite code alone.
+    pub fn wants_invite(&self) -> bool {
+        self.join.as_deref() == Some("invite")
+    }
+
     /// Refuses values that would reach the game's command line as more than one setting, and
     /// addresses that are not HTTPS.
     fn check(self) -> Result<Self, String> {
@@ -287,6 +298,8 @@ mod tests {
             banner: None,
             banner_link: None,
             sign_up: None,
+            join: None,
+            network: None,
             api: None,
             account: false,
             bug_reports: false,

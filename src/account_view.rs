@@ -101,6 +101,9 @@ fn field<'a>(page: &'a Page, field: Field, label: String, hint: &'a str, act: Ac
 }
 
 fn password(page: &Page, act: Act) -> Part<'_> {
+    if page.by_network {
+        return space().into();
+    }
     field(page, Field::Password, t!("account_view.password").into(), "", act)
 }
 
@@ -161,7 +164,10 @@ fn prompt<'a>(app: &'a Launcher, info: &ServerInfo, of: &str) -> Part<'a> {
         }
         None => {
             buttons = buttons.push(site);
-            let why = t!("account_view.type_this_accounts_password_to_see");
+            let why = match page.by_network {
+                true => t!("network.opens_this_account"),
+                false => t!("account_view.type_this_accounts_password_to_see"),
+            };
             column![caption(why), password(page, Act::Open)].spacing(10).into()
         }
     };
@@ -458,7 +464,10 @@ fn new_password(page: &Page) -> Part<'_> {
     let act = Act::Password;
     let mut parts = Vec::new();
     if page.unfolded == Some(act) {
-        parts.push(field(page, Field::Password, t!("account_view.password_now").into(), "", act));
+        if !page.by_network {
+            let label = t!("account_view.password_now");
+            parts.push(field(page, Field::Password, label.into(), "", act));
+        }
         parts.push(field(
             page,
             Field::New,

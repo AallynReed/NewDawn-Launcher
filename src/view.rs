@@ -19,7 +19,7 @@ use crate::scene::scene;
 use crate::seasons::{self, Pick};
 use crate::settings::{Shade, TextSize};
 use crate::texts;
-use crate::{VERSION, account_view, bug, home, link as asked_link, servers, shots};
+use crate::{VERSION, account_view, bug, home, link as asked_link, network, servers, shots};
 
 pub type Part<'a> = Element<'a, Message>;
 
@@ -29,6 +29,10 @@ const BELOW: f32 = 276.0;
 pub fn view(app: &Launcher) -> Part<'_> {
     match &app.link {
         Some(asked) => stack![page(app), asked_link::view(asked, app.mods.doing.is_empty())].into(),
+        None if app.network.step.is_some() => {
+            let step = app.network.step.unwrap_or(network::Step::SignIn);
+            stack![page(app), network::view(app, step)].into()
+        }
         None if app.bug.open => stack![page(app), bug::view(&app.bug)].into(),
         None => page(app),
     }
@@ -271,6 +275,9 @@ fn sign_in(app: &Launcher) -> Part<'_> {
     if !app.asks_name() {
         return accounts(app);
     }
+    if app.offers_network() {
+        return column![network::offer(app)].push(trouble(app, Place::SignIn)).spacing(10).into();
+    }
     let ready = app.info.is_some() && !app.signing_in;
     let field = |id: &'static str, value: &str, typed: fn(String) -> Message| {
         text_input("", value)
@@ -294,7 +301,7 @@ fn sign_in(app: &Launcher) -> Part<'_> {
         .style(look::check)
         .font(look::font());
     let mut buttons = row![plain(label, press)].spacing(18).align_y(Alignment::Center);
-    if !app.accounts().is_empty() || app.asks_code.is_some() {
+    if !app.accounts().is_empty() || app.asks_code.is_some() || app.takes_network() {
         buttons = buttons.push(link(t!("view.back"), Message::ShowAccounts));
     }
     if app.asks_code == Some(true) {
@@ -302,7 +309,12 @@ fn sign_in(app: &Launcher) -> Part<'_> {
     }
     let sign_up = app.info.as_ref().and_then(|info| info.sign_up.clone());
     if let Some(page) = sign_up.filter(|_| app.asks_code.is_none()) {
-        buttons = buttons.push(link(t!("view.create_an_account"), Message::SignUp(page)));
+        let here = app.info.as_ref().is_some_and(|info| info.join.is_some());
+        let press = match here {
+            true => Message::Network(network::Message::Open(network::Step::Server)),
+            false => Message::SignUp(page),
+        };
+        buttons = buttons.push(link(t!("view.create_an_account"), press));
     }
     if app.asks_code.is_some() {
         let code = field("code", &app.code, Message::CodeTyped);
@@ -393,6 +405,9 @@ fn state(app: &Launcher) -> (&'static str, bool, String) {
         }
         Files::Ready if app.signing_in => {
             (t!("view.play"), false, t!("view.signing_in_now").into())
+        }
+        Files::Ready if app.offers_network() => {
+            (t!("view.play"), true, t!("view.sign_in_to_play").into())
         }
         Files::Ready if app.asks_name() => {
             (t!("view.play"), app.typed_both(), t!("view.sign_in_to_play").into())

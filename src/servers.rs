@@ -595,6 +595,10 @@ fn verified<'a>(one: &Listing) -> Option<Part<'a>> {
     one.verified.then(|| words(t!("servers.verified"), 13.0, look::MARK).into())
 }
 
+fn send_network(message: crate::network::Message) -> app::Message {
+    app::Message::Network(message)
+}
+
 fn listing<'a>(app: &Launcher, one: &Listing) -> Part<'a> {
     let press = send(Message::About(Some(Box::new(one.clone()))));
     let name = button(look::label(look::short(&one.name, 40)).size(16)).padding(0);
@@ -763,6 +767,8 @@ fn list(app: &Launcher) -> Part<'_> {
     let own = matches!(servers.view, View::Favourites | View::Recent);
     let again = (!servers.asking).then(|| send(Message::Again));
     let top = row![sideways(row(views).spacing(6)), steady(t!("servers.look_again"), again)];
+    let account = send_network(crate::network::Message::Open(crate::network::first(app)));
+    let top = top.push(crate::network::is_there().then(|| link(t!("network.title"), account)));
     let field = text_input(t!("servers.search"), &servers.typed)
         .id("servers-search")
         .on_input(|typed| send(Message::Typed(typed)))

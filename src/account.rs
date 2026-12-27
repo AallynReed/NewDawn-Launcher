@@ -15,7 +15,7 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::app::{self, work};
 use crate::server::{self, ServerInfo};
-use crate::{files, kept, keys};
+use crate::{files, kept, keys, network};
 
 const ANSWER_MAX: u64 = 1024 * 1024;
 const DATA_MAX: u64 = 512 * 1024 * 1024;
@@ -437,6 +437,8 @@ pub struct Page {
     pub open: bool,
     /// The login name of the account shown.
     pub of: Option<String>,
+    /// Its player proves who they are with their Network account, not with a password.
+    pub by_network: bool,
     session: Option<Zeroizing<String>>,
     used: Option<Instant>,
     pub about: Option<Box<About>>,
@@ -560,6 +562,19 @@ fn picture(address: &str) -> Option<(image::Handle, u32)> {
     Some((image::Handle::from_rgba(wide, wide, pixels), wide))
 }
 
+/// Puts a pass of the Network where the password would be.
+fn prove(
+    agent: &Agent,
+    info: &ServerInfo,
+    act: Act,
+    form: &mut Vec<(&'static str, Zeroizing<String>)>,
+) -> Result<(), String> {
+    let (pass, password) = network::proof(agent, info)?;
+    form.retain(|(name, _)| *name != "password");
+    form.push(if act == Act::Open { ("pass", pass) } else { ("password", password) });
+    Ok(())
+}
+
 impl Page {
     pub fn text(&self, field: Field) -> &str {
         &self.typed[field as usize]
@@ -588,7 +603,24 @@ impl Page {
     /// Whether everything that `act` needs is there.
     pub fn may(&self, act: Act) -> bool {
         let filled = |field: &Field| !self.text(*field).trim().is_empty();
-        self.working.is_none() && act.needs(self).iter().all(filled)
+        self.working.is_none() && self.asks(act).iter().all(filled)
+    }
+
+    /// The fields that the player fills in for `act`.
+    fn asks(&self, act: Act) -> Vec<Field> {
+        let mut fields = act.needs(self).to_vec();
+        fields.retain(|field| *field != Field::Password || !self.by_network);
+        fields
+    }
+
+    /// Asks for the password of the account that is shown now, or opens a Network player's.
+    fn begin(&mut self, agent: &Agent, info: &ServerInfo, server: &str) -> Task<app::Message> {
+        let of = self.of.as_deref();
+        self.by_network = of.is_some_and(|of| network::is_marked(server, of));
+        if self.by_network {
+            return self.start(Act::Open, agent, info, server);
+        }
+        focus(Field::Password)
     }
 
     /// Whether what runs brings something that nobody but this page can show or keep.
@@ -599,7 +631,7 @@ impl Page {
     /// Whether `field` is on the page for `act`.
     fn shows(&self, act: Act, field: Field) -> bool {
         let open = matches!(act, Act::Open | Act::Prove | Act::TurnOn);
-        (open || self.unfolded == Some(act)) && act.needs(self).contains(&field)
+        (open || self.unfolded == Some(act)) && self.asks(act).contains(&field)
     }
 
     /// Whether the account's sign-ins may be about to end, so that none is used meanwhile.
@@ -631,7 +663,7 @@ impl Page {
         }
         match self.session {
             Some(_) => self.start(Act::Show, agent, info, server),
-            None => focus(Field::Password),
+            None => self.begin(agent, info, server),
         }
     }
 
@@ -688,16 +720,19 @@ impl Page {
                 send(Message::Saved(whom, saved))
             });
         }
-        let form = self.form(act);
+        let mut form = self.form(act);
+        let proves = self.by_network && act.needs(self).contains(&Field::Password);
         let ended = self.ending.clone().filter(|_| act == Act::End);
         work(move || {
             let kept = kept::load(&whom.server, &whom.name);
+            let kept = kept.filter(|token| token.as_str() != network::MARK);
             let shown = kept.as_ref().filter(|_| act.ends_sign_ins());
             let token = shown.map(|token| ("token", token.as_str()));
             let mut fields: Vec<(&str, &str)> = vec![("session", session.as_str())];
+            let proof = if proves { prove(&agent, &info, act, &mut form) } else { Ok(()) };
             fields.extend(form.iter().map(|(name, value)| (*name, value.as_str())));
             fields.extend(token);
-            let answer = ask(&agent, &info, act.path(), &fields);
+            let answer = proof.and_then(|()| ask(&agent, &info, act.path(), &fields));
             let (had_token, kept) = (token.is_some(), kept.as_ref().map(|token| kept_id(token)));
             send(Message::Replied(Reply { whom, act, had_token, kept, ended, answer }))
         })
@@ -768,7 +803,7 @@ impl Page {
                 if self.of.as_deref() != Some(&name) && self.codes.is_empty() {
                     self.leave(agent, Some(info));
                     self.of = Some(name);
-                    return focus(Field::Password);
+                    return self.begin(agent, info, server);
                 }
             }
             Message::Typed(field, typed) => {
@@ -784,7 +819,7 @@ impl Page {
                 self.fold();
                 self.unfolded = Some(act);
                 self.said = None;
-                let first = act.needs(self).first().copied();
+                let first = self.asks(act).first().copied();
                 return first.map_or_else(keys::show, focus);
             }
             Message::Fold if self.working.is_some() => {}

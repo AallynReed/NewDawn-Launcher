@@ -22,6 +22,7 @@ mod look;
 mod mods;
 mod mods_view;
 mod moving;
+mod network;
 mod one;
 mod pc;
 mod play;

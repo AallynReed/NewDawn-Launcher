@@ -1,0 +1,1061 @@
+//! The player's account on the Network, with which they play on every server that takes it, and the
+//! making of accounts: there, and on a server that has its own. What is typed for a server goes to
+//! that server alone. A server gets a pass from the Network, never the sign-in itself.
+
+use std::time::Duration;
+
+use iced::widget::{
+    Column, center, checkbox, column, container, mouse_area, opaque, operation, row, scrollable,
+    space, text_input,
+};
+use iced::{Alignment, Color, Length, Task};
+use serde_json::{Value, json};
+use ureq::Agent;
+use zeroize::{Zeroize, Zeroizing};
+
+use crate::app::{self, Launcher, work};
+use crate::keys::{self, reach};
+use crate::look::{self, strong, words};
+use crate::play::{self, Refused, SignedIn};
+use crate::server::ServerInfo;
+use crate::servers::NETWORK;
+use crate::view::{Part, link, plain};
+use crate::{kept, texts};
+
+const ANSWER_MAX: u64 = 64 * 1024;
+const SLOWEST: Duration = Duration::from_secs(30);
+
+/// What is kept in place of a sign-in for an account that is reached with the Network's.
+pub const MARK: &str = "network";
+
+/// What a pass begins with where a server asks for the account's password.
+const PASS: &str = "network-pass:";
+
+fn site() -> Option<&'static str> {
+    let tested = cfg!(test).then_some("https://network.invalid");
+    NETWORK.or(tested).map(|at| at.trim_end_matches('/')).filter(|at| !at.is_empty())
+}
+
+/// Whether players sign in to the server with an account of this launcher's own Network.
+pub fn is_taken(info: &ServerInfo) -> bool {
+    let named = info.network.as_deref().map(|at| at.trim_end_matches('/'));
+    named.is_some() && named == site()
+}
+
+pub fn is_there() -> bool {
+    site().is_some()
+}
+
+/// What the window about the Network account begins with.
+pub fn first(app: &Launcher) -> Step {
+    if app.settings.network.is_some() { Step::Account } else { Step::SignIn }
+}
+
+fn token() -> Option<Zeroizing<String>> {
+    kept::load(site()?, MARK)
+}
+
+pub fn is_marked(server: &str, name: &str) -> bool {
+    kept::load(server, name).is_some_and(|token| token.as_str() == MARK)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Field {
+    Email,
+    Password,
+    Code,
+    /// The login name on a server.
+    Login,
+    /// The In-Game Name.
+    Name,
+    Invite,
+}
+
+const FIELDS: usize = 6;
+
+impl Field {
+    fn id(self) -> &'static str {
+        match self {
+            Self::Email => "join-email",
+            Self::Password => "join-password",
+            Self::Code => "join-code",
+            Self::Login => "join-login",
+            Self::Name => "join-name",
+            Self::Invite => "join-invite",
+        }
+    }
+}
+
+/// What the window over the others asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    SignIn,
+    /// The code of an authenticator app.
+    Second,
+    Join,
+    JoinCode,
+    Forgot,
+    ForgotCode,
+    /// The Network account that is signed in.
+    Account,
+    /// An account of the open server's own.
+    Server,
+    ServerCode,
+    /// An admin has to let the new account in.
+    Waits,
+    /// A Network player is new on the open server.
+    Choose,
+    /// The account that they have there already.
+    Own,
+}
+
+/// An answer that goes on with the next step.
+#[derive(Clone)]
+pub enum Reply {
+    Wait(Step, String),
+    SignedIn(Zeroizing<String>, String),
+    Changed,
+    /// The account on the server is made; true when an admin has to let it in first.
+    Made(bool),
+    /// In to the server.
+    In(Box<SignedIn>),
+}
+
+#[derive(Clone)]
+pub struct Trouble {
+    why: String,
+    field: Option<Field>,
+    /// The sign-in is over, or the step has to begin again.
+    over: bool,
+    /// The account on the server asks for a code.
+    code: bool,
+}
+
+impl Trouble {
+    fn plain(why: impl Into<String>) -> Self {
+        Self { why: why.into(), field: None, over: false, code: false }
+    }
+
+    fn silent() -> Self {
+        Self::plain(t!("network.no_answer"))
+    }
+}
+
+#[derive(Clone)]
+pub enum Message {
+    Open(Step),
+    Close,
+    Typed(Field, String),
+    Show(bool),
+    Send,
+    /// Joins the open server with the account of this name there.
+    Use(String),
+    /// The answer to the question with this number.
+    Answered(u64, Result<Reply, Trouble>),
+    /// Plays on the open server with the Network account.
+    Enter,
+    Entered(String, Result<Box<SignedIn>, Entry>),
+    SignOut,
+    Site,
+}
+
+/// Why a Network player is not in.
+#[derive(Clone)]
+pub enum Entry {
+    /// They have no account on the server yet: with what they get one, and whether they may have a
+    /// new one, for an invite or without.
+    New {
+        claim: String,
+        new: Option<bool>,
+    },
+    Refused(Refused),
+}
+
+fn send(message: Message) -> app::Message {
+    app::Message::Network(message)
+}
+
+#[derive(Default)]
+pub struct Page {
+    pub step: Option<Step>,
+    typed: [String; FIELDS],
+    /// What the code typed next belongs to.
+    wait: String,
+    claim: String,
+    /// Whether the server gives new accounts, and whether for an invite alone.
+    new: Option<bool>,
+    asks_code: bool,
+    shown: bool,
+    working: bool,
+    asked: u64,
+    trouble: Option<Trouble>,
+    said: Option<&'static str>,
+}
+
+impl Drop for Page {
+    fn drop(&mut self) {
+        self.typed.iter_mut().for_each(Zeroize::zeroize);
+    }
+}
+
+/// What the Network says no with, by its word for it.
+fn told(why: &str, said: &str) -> String {
+    match why {
+        "no-match" => t!("network.no_match").into(),
+        "wrong-code" => t!("network.wrong_code").into(),
+        "start-again" => t!("network.start_again").into(),
+        "too-many" => t!("network.too_many").into(),
+        "password-length" => t!("network.password_rule").into(),
+        "password-common" => t!("network.easy_to_guess").into(),
+        "not-an-address" => t!("network.not_an_address").into(),
+        "signed-out" => t!("network.signed_out").into(),
+        "not-taken" => t!("network.not_taken").into(),
+        _ if said.is_empty() => t!("network.no_answer").into(),
+        _ => look::short(said, 300),
+    }
+}
+
+/// Posts `body` to the Network.
+fn post(agent: &Agent, path: &str, token: Option<&str>, body: &Value) -> Result<Value, Trouble> {
+    let site = site().ok_or_else(Trouble::silent)?;
+    let mut request = agent
+        .post(format!("{site}{path}"))
+        .config()
+        .timeout_global(Some(SLOWEST))
+        .build()
+        .header("Content-Type", "application/json");
+    if let Some(token) = token {
+        request = request.header("Authorization", format!("Bearer {token}"));
+    }
+    let body = Zeroizing::new(body.to_string());
+    let mut answer = request.send(body.as_str()).map_err(|_| Trouble::silent())?;
+    let good = answer.status().is_success();
+    let text = answer.body_mut().with_config().limit(ANSWER_MAX).read_to_string();
+    let text = Zeroizing::new(text.unwrap_or_default());
+    let said: Value = serde_json::from_str(&text).map_err(|_| Trouble::silent())?;
+    if good {
+        return Ok(said);
+    }
+    let why = said["why"].as_str().unwrap_or_default();
+    let field = match why {
+        "no-match" | "password-length" | "password-common" => Some(Field::Password),
+        "wrong-code" => Some(Field::Code),
+        "not-an-address" => Some(Field::Email),
+        _ => None,
+    };
+    let over = matches!(why, "signed-out" | "start-again");
+    let why = told(why, said["error"].as_str().unwrap_or_default());
+    Err(Trouble { why, field, over, code: false })
+}
+
+/// The word `name` of an answer.
+fn word(said: &Value, name: &str) -> Result<String, Trouble> {
+    said[name].as_str().map(str::to_owned).ok_or_else(Trouble::silent)
+}
+
+fn signed(said: &Value) -> Result<Reply, Trouble> {
+    Ok(Reply::SignedIn(Zeroizing::new(word(said, "token")?), word(said, "email")?))
+}
+
+/// A pass for the server that is open, by the address that the launcher speaks to.
+fn pass(agent: &Agent, info: &ServerInfo) -> Result<Zeroizing<String>, Refused> {
+    let silent = || Refused::Failed(t!("network.no_answer").into());
+    if !is_taken(info) {
+        return Err(Refused::Failed(t!("network.not_taken").into()));
+    }
+    let token = token().ok_or_else(|| Refused::Failed(t!("network.signed_out").into()))?;
+    let body = json!({ "address": info.login.trim_end_matches('/') });
+    let said = post(agent, "/v1/passes", Some(&token), &body);
+    let said = said.map_err(|trouble| Refused::Failed(trouble.why))?;
+    said["pass"].as_str().map(|pass| Zeroizing::new(pass.to_owned())).ok_or_else(silent)
+}
+
+/// What stands for the password on the account page of an account that has none to type.
+pub fn proof(
+    agent: &Agent,
+    info: &ServerInfo,
+) -> Result<(Zeroizing<String>, Zeroizing<String>), String> {
+    match pass(agent, info) {
+        Ok(pass) => {
+            let password = Zeroizing::new(format!("{PASS}{}", *pass));
+            Ok((pass, password))
+        }
+        Err(Refused::Failed(why) | Refused::Told(why) | Refused::Ended(why)) => Err(why),
+        Err(Refused::Code { why, .. }) => Err(why),
+    }
+}
+
+/// Signs in to the server with the Network account.
+pub fn enter(agent: &Agent, info: &ServerInfo) -> Result<SignedIn, Entry> {
+    let pass = pass(agent, info).map_err(Entry::Refused)?;
+    let form = [("pass", pass.as_str())];
+    match play::ask_network(agent, info, "network", &form) {
+        Ok(play::Entered::In(signed)) => Ok(marked(signed)),
+        Ok(play::Entered::New { claim, new }) => {
+            let new = new.map(|new| new == "invite");
+            Err(Entry::New { claim, new })
+        }
+        Err(refused) => Err(Entry::Refused(refused)),
+    }
+}
+
+fn marked(signed: SignedIn) -> SignedIn {
+    SignedIn { token: Some(Zeroizing::new(MARK.to_owned())), ..signed }
+}
+
+fn refused(refused: Refused) -> Trouble {
+    match refused {
+        Refused::Code { wrong, why, .. } => {
+            Trouble { why, field: wrong.then_some(Field::Code), over: false, code: true }
+        }
+        Refused::Told(why) | Refused::Ended(why) | Refused::Failed(why) => Trouble::plain(why),
+    }
+}
+
+/// Takes the account that `form` shows on the server for the player of the claim.
+fn connect(agent: &Agent, info: &ServerInfo, form: &[(&str, &str)]) -> Result<Reply, Trouble> {
+    match play::ask_network(agent, info, "network/connect", form) {
+        Ok(play::Entered::In(signed)) => Ok(Reply::In(Box::new(marked(signed)))),
+        Ok(play::Entered::New { .. }) => Err(Trouble::silent()),
+        Err(error) => Err(refused(error)),
+    }
+}
+
+/// Asks the server for an account of its own, and proves the address with the code it mails.
+fn join(
+    agent: &Agent,
+    info: &ServerInfo,
+    what: &str,
+    form: &[(&str, &str)],
+) -> Result<Value, Trouble> {
+    let url = format!("{}/launcher/{what}", info.login.trim_end_matches('/'));
+    let sent = agent.post(url).header("Accept-Language", tag()).send_form(form.iter().copied());
+    let mut answer = sent.map_err(|error| Trouble::plain(crate::server::unreachable(&error)))?;
+    let good = answer.status().is_success();
+    let text = answer.body_mut().with_config().limit(ANSWER_MAX).read_to_string();
+    let said: Value = serde_json::from_str(&text.unwrap_or_default())
+        .map_err(|_| Trouble::plain(t!("play.the_servers_answer_cannot_be_used")))?;
+    if good {
+        return Ok(said);
+    }
+    let field = match said["field"].as_str() {
+        Some("login") => Some(Field::Login),
+        Some("password" | "password2") => Some(Field::Password),
+        Some("email") => Some(Field::Email),
+        Some("name") => Some(Field::Name),
+        Some("code") if what == "join" => Some(Field::Invite),
+        Some("code") => Some(Field::Code),
+        _ => None,
+    };
+    let over = what == "join/code" && field != Some(Field::Code);
+    let why = look::short(said["error"].as_str().unwrap_or_default(), 300);
+    Err(Trouble { why, field, over, code: false })
+}
+
+/// The language that a server answers in.
+pub fn tag() -> &'static str {
+    texts::language().tag()
+}
+
+impl Page {
+    fn text(&self, field: Field) -> &str {
+        &self.typed[field as usize]
+    }
+
+    fn fields(&self, invite_only: bool) -> Vec<Field> {
+        match self.step {
+            Some(Step::SignIn | Step::Join) => vec![Field::Email, Field::Password],
+            Some(Step::Second | Step::JoinCode | Step::ServerCode) => vec![Field::Code],
+            Some(Step::Forgot) => vec![Field::Email],
+            Some(Step::ForgotCode) => vec![Field::Code, Field::Password],
+            Some(Step::Server) => {
+                let mut all = vec![Field::Login, Field::Name, Field::Email, Field::Password];
+                all.extend(invite_only.then_some(Field::Invite));
+                all
+            }
+            Some(Step::Choose) if self.new == Some(true) => vec![Field::Invite],
+            Some(Step::Own) if self.asks_code => vec![Field::Code],
+            Some(Step::Own) => vec![Field::Login, Field::Password],
+            Some(Step::Account | Step::Choose | Step::Waits) | None => Vec::new(),
+        }
+    }
+
+    fn is_full(&self, invite_only: bool) -> bool {
+        self.fields(invite_only).iter().all(|field| !self.text(*field).trim().is_empty())
+    }
+
+    fn close(&mut self) {
+        let asked = self.asked + 1;
+        *self = Self::default();
+        self.asked = asked;
+    }
+
+    fn go(&mut self, step: Step) -> Task<app::Message> {
+        self.typed[Field::Code as usize].zeroize();
+        let keeps = matches!(step, Step::Second | Step::JoinCode | Step::ServerCode | Step::Own);
+        if !keeps {
+            self.typed[Field::Password as usize].zeroize();
+        }
+        (self.step, self.working, self.shown) = (Some(step), false, false);
+        (self.trouble, self.said, self.asks_code) = (None, None, false);
+        self.asked += 1;
+        let first = self.fields(false).first().copied();
+        first.map_or_else(keys::let_go, |field| operation::focus(field.id()))
+    }
+
+    /// Runs `job` and brings its answer back.
+    fn ask(
+        &mut self,
+        job: impl FnOnce() -> Result<Reply, Trouble> + Send + 'static,
+    ) -> Task<app::Message> {
+        self.asked += 1;
+        (self.working, self.trouble, self.said) = (true, None, None);
+        let number = self.asked;
+        work(move || send(Message::Answered(number, job())))
+    }
+
+    fn submit(&mut self, agent: &Agent, info: Option<&ServerInfo>) -> Task<app::Message> {
+        let invite_only = info.is_some_and(ServerInfo::wants_invite);
+        let Some(step) = self.step.filter(|_| !self.working && self.is_full(invite_only)) else {
+            return Task::none();
+        };
+        let agent = agent.clone();
+        let typed = |field| Zeroizing::new(self.text(field).trim().to_owned());
+        let password = Zeroizing::new(self.text(Field::Password).to_owned());
+        let (email, code) = (typed(Field::Email), typed(Field::Code));
+        let wait = self.wait.clone();
+        let whole = move || json!({ "email": *email, "password": *password, "launcher": true });
+        match step {
+            Step::SignIn => self.ask(move || {
+                let said = post(&agent, "/v1/account/signin", None, &whole())?;
+                match said["step"].as_str() {
+                    Some(wait) => Ok(Reply::Wait(Step::Second, wait.to_owned())),
+                    None => signed(&said),
+                }
+            }),
+            Step::Join => self.ask(move || {
+                let said = post(&agent, "/v1/account/join", None, &whole())?;
+                Ok(Reply::Wait(Step::JoinCode, word(&said, "wait")?))
+            }),
+            Step::Forgot => self.ask(move || {
+                let said = post(&agent, "/v1/account/forgot", None, &whole())?;
+                Ok(Reply::Wait(Step::ForgotCode, word(&said, "wait")?))
+            }),
+            Step::Second | Step::JoinCode => self.ask(move || {
+                let path = match step {
+                    Step::Second => "/v1/account/signin/code",
+                    _ => "/v1/account/join/code",
+                };
+                let body = json!({ "wait": wait, "code": *code, "launcher": true });
+                signed(&post(&agent, path, None, &body)?)
+            }),
+            Step::ForgotCode => {
+                let new = Zeroizing::new(self.text(Field::Password).to_owned());
+                self.ask(move || {
+                    let body = json!({ "wait": wait, "code": *code, "password": *new });
+                    post(&agent, "/v1/account/forgot/code", None, &body)?;
+                    Ok(Reply::Changed)
+                })
+            }
+            Step::Server | Step::ServerCode | Step::Choose | Step::Own => match info {
+                Some(info) => self.submit_to(step, agent, info.clone()),
+                None => Task::none(),
+            },
+            Step::Account | Step::Waits => Task::none(),
+        }
+    }
+
+    /// Sends what is typed for the server that is open.
+    fn submit_to(&mut self, step: Step, agent: Agent, info: ServerInfo) -> Task<app::Message> {
+        let typed = |field| Zeroizing::new(self.text(field).trim().to_owned());
+        let password = Zeroizing::new(self.text(Field::Password).to_owned());
+        let [email, code, login, name, invite] =
+            [Field::Email, Field::Code, Field::Login, Field::Name, Field::Invite].map(typed);
+        let (wait, claim) = (self.wait.clone(), self.claim.clone());
+        match step {
+            Step::Server => self.ask(move || {
+                let form = [
+                    ("login", login.as_str()),
+                    ("name", &name),
+                    ("email", &email),
+                    ("password", &password),
+                    ("password2", &password),
+                    ("code", &invite),
+                ];
+                let said = join(&agent, &info, "join", &form)?;
+                Ok(Reply::Wait(Step::ServerCode, word(&said, "wait")?))
+            }),
+            Step::ServerCode => self.ask(move || {
+                let form = [("wait", wait.as_str()), ("code", &code)];
+                let said = join(&agent, &info, "join/code", &form)?;
+                Ok(Reply::Made(said["waits"] == true))
+            }),
+            Step::Own => self.ask(move || {
+                let form = [
+                    ("claim", claim.as_str()),
+                    ("username", &login),
+                    ("password", &password),
+                    ("code", &code),
+                ];
+                connect(&agent, &info, &form)
+            }),
+            _ => self.ask(move || {
+                let form = [("claim", claim.as_str()), ("code", &invite)];
+                match play::ask_network(&agent, &info, "network/new", &form) {
+                    Ok(play::Entered::In(signed)) => Ok(Reply::In(Box::new(marked(signed)))),
+                    Ok(play::Entered::New { .. }) => Err(Trouble::silent()),
+                    Err(error) => Err(refused(error)),
+                }
+            }),
+        }
+    }
+}
+
+impl Launcher {
+    pub fn takes_network(&self) -> bool {
+        self.info.as_ref().is_some_and(is_taken)
+    }
+
+    /// The accounts here whose own sign-in is kept, to give to a Network player.
+    fn own_accounts(&self) -> Vec<&str> {
+        let server = self.server.as_deref().unwrap_or_default();
+        let mut own: Vec<&str> = self.settings.accounts(server).collect();
+        own.retain(|name| !is_marked(server, name));
+        own
+    }
+
+    pub fn network_page(&mut self, message: Message) -> Task<app::Message> {
+        match message {
+            Message::Open(step) => {
+                if self.network.step.is_none() {
+                    self.network.close();
+                }
+                self.network.go(step)
+            }
+            Message::Close => {
+                self.network.close();
+                Task::none()
+            }
+            Message::Typed(field, typed) => {
+                self.network.typed[field as usize].zeroize();
+                self.network.typed[field as usize] = typed;
+                Task::none()
+            }
+            Message::Show(shown) => {
+                self.network.shown = shown;
+                Task::none()
+            }
+            Message::Send => self.network.submit(&self.agent, self.info.as_ref()),
+            Message::Use(name) => {
+                let server = self.server.clone().unwrap_or_default();
+                let token = kept::load(&server, &name);
+                let (Some(token), Some(info)) = (token, self.info.clone()) else {
+                    return self.network.go(Step::Own);
+                };
+                let (agent, claim) = (self.agent.clone(), self.network.claim.clone());
+                self.network.ask(move || {
+                    let form = [("claim", claim.as_str()), ("token", &token)];
+                    let done = connect(&agent, &info, &form)?;
+                    play::sign_out(&agent, &info, &token);
+                    Ok(done)
+                })
+            }
+            Message::Answered(number, answer) if number == self.network.asked => {
+                self.network.working = false;
+                match answer {
+                    Ok(reply) => self.network_goes_on(reply),
+                    Err(trouble) => self.network_stops(trouble),
+                }
+            }
+            Message::Answered(..) => Task::none(),
+            Message::Enter => self.enter_network(),
+            Message::Entered(server, answer) => {
+                self.signing_in = false;
+                let of = self.resuming.take();
+                if self.server.as_ref() != Some(&server) {
+                    return Task::none();
+                }
+                // The Network account now plays as somebody else here, or as nobody yet.
+                let now = match &answer {
+                    Ok(signed) => Some(Some(&signed.name)),
+                    Err(Entry::New { .. }) => Some(None),
+                    Err(Entry::Refused(_)) => None,
+                };
+                if let (Some(of), Some(now)) = (&of, now)
+                    && now != Some(of)
+                {
+                    self.forget(of);
+                }
+                match answer {
+                    Ok(signed) => self.sign_in_answered(Ok(signed)),
+                    Err(Entry::Refused(refused)) => self.sign_in_answered(Err(refused)),
+                    Err(Entry::New { claim, new }) => {
+                        self.network.close();
+                        (self.network.claim, self.network.new) = (claim, new);
+                        self.network.go(Step::Choose)
+                    }
+                }
+            }
+            Message::SignOut => {
+                if let Some(token) = token() {
+                    let agent = self.agent.clone();
+                    std::thread::spawn(move || {
+                        let _ = post(&agent, "/v1/account/signout", Some(&token), &json!({}));
+                    });
+                }
+                let gone = site().map_or(Ok(()), |site| kept::forget(site, MARK));
+                self.drop_marked();
+                self.settings.network = None;
+                self.save();
+                let task = self.network.go(Step::SignIn);
+                self.network.trouble = gone.err().map(Trouble::plain);
+                task
+            }
+            Message::Site => {
+                if let Some(site) = site() {
+                    app::open(site);
+                }
+                Task::none()
+            }
+        }
+    }
+
+    /// Forgets the accounts on every server that were played with the Network account.
+    fn drop_marked(&mut self) {
+        let all = self.settings.accounts.clone();
+        for account in all.iter().filter(|one| is_marked(&one.server, &one.name)) {
+            let _ = kept::forget(&account.server, &account.name);
+            self.settings.drop_account(&account.server, &account.name);
+        }
+    }
+
+    pub fn enter_network(&mut self) -> Task<app::Message> {
+        let (Some(server), Some(info)) = (self.server.clone(), self.info.clone()) else {
+            return Task::none();
+        };
+        if self.signing_in {
+            return Task::none();
+        }
+        if self.settings.network.is_none() {
+            self.then_play = false;
+            return self.network_page(Message::Open(Step::SignIn));
+        }
+        (self.signing_in, self.trouble) = (true, None);
+        let agent = self.agent.clone();
+        work(move || send(Message::Entered(server, enter(&agent, &info).map(Box::new))))
+    }
+
+    fn network_goes_on(&mut self, reply: Reply) -> Task<app::Message> {
+        match reply {
+            Reply::Wait(step, wait) => {
+                let task = self.network.go(step);
+                self.network.wait = wait;
+                task
+            }
+            Reply::SignedIn(token, email) => {
+                let saved = site().map_or(Ok(()), |site| kept::save(site, MARK, &token));
+                if let Err(why) = saved {
+                    self.network.trouble = Some(Trouble::plain(why));
+                    return Task::none();
+                }
+                self.settings.network = Some(email);
+                self.save();
+                if self.takes_network() && self.asks_name() && !self.servers.open {
+                    self.network.close();
+                    return self.enter_network();
+                }
+                self.network.go(Step::Account)
+            }
+            Reply::Changed => {
+                let task = self.network.go(Step::SignIn);
+                self.network.said = Some(t!("network.the_password_is_changed"));
+                task
+            }
+            Reply::Made(true) => {
+                self.network.close();
+                self.network.go(Step::Waits)
+            }
+            Reply::Made(false) => {
+                self.name = self.network.text(Field::Login).trim().to_owned();
+                self.own_form = true;
+                self.password = self.network.text(Field::Password).to_owned();
+                self.name_hidden = true;
+                self.network.close();
+                self.sign_in()
+            }
+            Reply::In(signed) => {
+                self.network.close();
+                self.sign_in_answered(Ok(signed))
+            }
+        }
+    }
+
+    fn network_stops(&mut self, trouble: Trouble) -> Task<app::Message> {
+        let back = match self.network.step {
+            Some(Step::JoinCode) => Some(Step::Join),
+            Some(Step::ForgotCode) => Some(Step::Forgot),
+            Some(Step::Second) => Some(Step::SignIn),
+            Some(Step::ServerCode) => Some(Step::Server),
+            _ => None,
+        };
+        let task = match back.filter(|_| trouble.over) {
+            Some(back) => self.network.go(back),
+            None => trouble.field.map_or_else(Task::none, |field| operation::focus(field.id())),
+        };
+        let asks = trouble.code && !self.network.asks_code;
+        self.network.asks_code |= trouble.code;
+        self.network.trouble = Some(trouble);
+        if asks { operation::focus(Field::Code.id()) } else { task }
+    }
+}
+
+/// What a server that takes Network accounts offers in place of its own sign-in.
+pub fn offer(app: &Launcher) -> Part<'_> {
+    let free = !app.signing_in;
+    let info = app.info.as_ref();
+    let name = info.map_or("New Dawn", |info| &info.name);
+    let is_in = app.settings.network.is_some();
+    let main = match is_in {
+        _ if app.signing_in => plain(t!("view.signing_in"), None),
+        true => plain(t!("network.play_with_it"), free.then(|| send(Message::Enter))),
+        false => {
+            plain(t!("network.sign_in_with_it"), free.then(|| send(Message::Open(Step::SignIn))))
+        }
+    };
+    let make = (!is_in).then(|| link(t!("network.create_one"), send(Message::Open(Step::Join))));
+    let mut below = row![link(t!("network.use_this_servers_own"), app::Message::OwnForm)];
+    if !app.accounts().is_empty() {
+        below = below.push(link(t!("view.back"), app::Message::ShowAccounts));
+    }
+    column![
+        strong(t!("network.play_on", name = look::short(name, 40)), 18.0),
+        words(t!("network.one_account_for_many"), 14.0, look::INK_2),
+        row![main].push(make).spacing(18).align_y(Alignment::Center),
+        below.spacing(18),
+    ]
+    .spacing(12)
+    .into()
+}
+
+fn labelled(field: Field, step: Step) -> &'static str {
+    match field {
+        Field::Email => t!("network.email"),
+        Field::Password if matches!(step, Step::Join | Step::Server) => {
+            t!("network.password_to_choose")
+        }
+        Field::Password if step == Step::ForgotCode => t!("network.new_password"),
+        Field::Password => t!("view.password"),
+        Field::Code if matches!(step, Step::Second | Step::Own) => {
+            t!("view.code_or_a_recovery_code")
+        }
+        Field::Code => t!("network.code"),
+        Field::Login if step == Step::Server => t!("network.login_name_to_choose"),
+        Field::Login => t!("view.login_name_not_your_in_game"),
+        Field::Name => t!("network.in_game_name"),
+        Field::Invite => t!("network.invite_code"),
+    }
+}
+
+fn field(page: &Page, step: Step, field: Field) -> Part<'_> {
+    let secret = match field {
+        Field::Password => !page.shown,
+        Field::Login => step == Step::Own && !page.shown,
+        _ => false,
+    };
+    let input = text_input("", page.text(field))
+        .id(field.id())
+        .on_input_maybe((!page.working).then_some(move |typed| send(Message::Typed(field, typed))))
+        .on_submit(send(Message::Send))
+        .secure(secret)
+        .padding([8, 12])
+        .size(15)
+        .style(look::field)
+        .font(look::font())
+        .width(Length::Fill);
+    let trouble = page.trouble.as_ref().filter(|trouble| trouble.field == Some(field));
+    column![words(labelled(field, step), 13.0, look::INK_2), input]
+        .push(trouble.map(|trouble| words(trouble.why.as_str(), 14.0, look::BAD)))
+        .spacing(3)
+        .into()
+}
+
+pub fn view(app: &Launcher, step: Step) -> Part<'_> {
+    let page = &app.network;
+    let info = app.info.as_ref();
+    let name = look::short(info.map_or("New Dawn", |info| &info.name), 40);
+    let invite_only = info.is_some_and(ServerInfo::wants_invite);
+    let to = page.text(Field::Email).trim();
+    let (title, about, does) = match step {
+        Step::SignIn => (
+            t!("network.title").into(),
+            t!("network.one_account_for_many").into(),
+            t!("view.sign_in"),
+        ),
+        Step::Join => (
+            t!("network.create_one").to_owned(),
+            t!("network.about_joining").to_owned(),
+            t!("network.send_me_a_code"),
+        ),
+        Step::Forgot => (
+            t!("network.forgot").to_owned(),
+            t!("network.about_forgetting").to_owned(),
+            t!("network.send_me_a_code"),
+        ),
+        Step::JoinCode | Step::ServerCode => (
+            t!("network.type_the_code").to_owned(),
+            t!("network.we_sent_it_to", to = to),
+            t!("network.create_the_account"),
+        ),
+        Step::ForgotCode => (
+            t!("network.type_the_code").to_owned(),
+            t!("network.if_it_has_one", to = to),
+            t!("network.change_the_password"),
+        ),
+        Step::Second => (
+            t!("view.one_more_step").to_owned(),
+            t!("network.code_from_your_app").to_owned(),
+            t!("view.sign_in"),
+        ),
+        Step::Server => (
+            t!("network.account_on", name),
+            t!("network.goes_to_them_alone", name),
+            t!("network.send_me_a_code"),
+        ),
+        Step::Waits => {
+            (t!("network.account_on", name), t!("network.an_admin_lets_you_in").to_owned(), "")
+        }
+        Step::Choose => (
+            t!("network.new_on", name),
+            t!("network.about_choosing").to_owned(),
+            t!("network.start_new_here"),
+        ),
+        Step::Own => (
+            t!("network.account_you_have", name),
+            t!("network.about_connecting").to_owned(),
+            t!("network.use_this_account"),
+        ),
+        Step::Account => {
+            let email = app.settings.network.as_deref();
+            let email = email.map(|email| t!("network.signed_in_as", email = hidden(email)));
+            (t!("network.title").to_owned(), email.unwrap_or_default(), "")
+        }
+    };
+    let trouble = page.trouble.as_ref().filter(|trouble| trouble.field.is_none());
+    let told = match (trouble, page.said) {
+        (Some(trouble), _) => {
+            let colour = if trouble.code { look::INK } else { look::BAD };
+            Some(words(trouble.why.as_str(), 14.0, colour))
+        }
+        (None, said) => said.map(|said| words(said, 14.0, look::INK)),
+    };
+    let fields = page.fields(invite_only);
+    let shows = fields.contains(&Field::Password);
+    let mut form = Column::new().spacing(10);
+    if step == Step::Choose {
+        let own = app.own_accounts().into_iter().map(|name| {
+            let label = t!("network.use_account", name = app.label(name));
+            plain(label, (!page.working).then(|| send(Message::Use(name.to_owned()))))
+        });
+        let other = link(t!("network.i_have_one_here"), send(Message::Open(Step::Own)));
+        form = form.extend(own).push(other);
+    }
+    form = form.extend(fields.into_iter().map(|one| field(page, step, one)));
+    let tick = shows.then(|| {
+        let tick = checkbox(page.shown)
+            .label(t!("network.show_the_password"))
+            .on_toggle(|shown| send(Message::Show(shown)))
+            .size(18)
+            .text_size(14)
+            .style(look::check)
+            .font(look::font());
+        reach(tick, true)
+    });
+    let may = !page.working && page.is_full(invite_only);
+    let label = if page.working { t!("account_view.working") } else { does };
+    let go = match step {
+        Step::Account | Step::Waits => None,
+        Step::Choose if page.new.is_none() => None,
+        _ => Some(plain(label, may.then(|| send(Message::Send)))),
+    };
+    let to = |label, step| link(label, send(Message::Open(step)));
+    let mut foot = row![].push(go).spacing(18).align_y(Alignment::Center);
+    foot = match step {
+        Step::SignIn => foot
+            .push(to(t!("network.create_one"), Step::Join))
+            .push(to(t!("network.forgot"), Step::Forgot)),
+        Step::Join | Step::Forgot | Step::Second => foot.push(to(t!("view.back"), Step::SignIn)),
+        Step::JoinCode => foot.push(to(t!("view.back"), Step::Join)),
+        Step::ForgotCode => foot.push(to(t!("view.back"), Step::Forgot)),
+        Step::ServerCode => foot.push(to(t!("view.back"), Step::Server)),
+        Step::Own => foot.push(to(t!("view.back"), Step::Choose)),
+        Step::Account if app.settings.network.is_some() => foot
+            .push(plain(t!("network.manage"), Some(send(Message::Site))))
+            .push(link(t!("view.sign_out"), send(Message::SignOut))),
+        _ => foot,
+    };
+    let close = plain(t!("view.close"), Some(send(Message::Close)));
+    let about = (!about.is_empty()).then(|| words(about, 14.0, look::INK_2));
+    let card = column![strong(title, 20.0)]
+        .push(about)
+        .push(told)
+        .push(form)
+        .push(tick)
+        .push(row![foot, space::horizontal(), close].align_y(Alignment::Center))
+        .spacing(12);
+    // A small window with large text has less room than the longest form takes.
+    let card = scrollable(card.padding(iced::Padding::from([5, 5]).right(18))).style(look::scroll);
+    let card = container(card).id(keys::OVER).padding(19).width(Length::Fixed(560.0));
+    let card = card.style(look::dialog);
+    let dim = |_: &iced::Theme| look::painted(Color { a: 0.65, ..Color::BLACK });
+    opaque(mouse_area(center(opaque(card)).padding(16).style(dim)))
+}
+
+/// An address that nobody can read off a stream: `an***@example.org`.
+fn hidden(email: &str) -> String {
+    let (name, host) = email.split_once('@').unwrap_or((email, ""));
+    let first: String = name.chars().take(2).collect();
+    format!("{first}***@{host}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::tests::{press, ready};
+
+    fn joining(own: &std::path::Path) -> Launcher {
+        let mut launcher = ready(own);
+        let info = launcher.info.as_mut().unwrap();
+        info.network = site().map(str::to_owned);
+        info.join = Some("open".into());
+        launcher
+    }
+
+    fn tell(launcher: &mut Launcher, answer: Result<Reply, Trouble>) {
+        let number = launcher.network.asked;
+        let _ = launcher.update(send(Message::Answered(number, answer)));
+    }
+
+    fn typed(launcher: &mut Launcher, field: Field, text: &str) {
+        let _ = launcher.update(send(Message::Typed(field, text.into())));
+    }
+
+    fn signed(name: &str, shown: Option<&str>) -> SignedIn {
+        marked(SignedIn::made_up(name, shown))
+    }
+
+    #[test]
+    fn a_network_account_is_made_and_plays() {
+        let own = tempfile::tempdir().unwrap();
+        let mut launcher = joining(own.path());
+        assert!(launcher.offers_network());
+        press(&mut launcher, "Create a Network account", "network-offer.png");
+        typed(&mut launcher, Field::Email, "someone@example.org");
+        typed(&mut launcher, Field::Password, "correct horse");
+        press(&mut launcher, "Email me a code", "network-join.png");
+        assert!(launcher.network.working);
+        tell(&mut launcher, Ok(Reply::Wait(Step::JoinCode, "w".into())));
+        assert_eq!(launcher.network.step, Some(Step::JoinCode));
+        typed(&mut launcher, Field::Code, "123456");
+        let wrong =
+            Trouble { field: Some(Field::Code), ..Trouble::plain("This code is not right.") };
+        tell(&mut launcher, Err(wrong));
+        press(&mut launcher, "", "network-join-code.png");
+        let over = Trouble { over: true, ..Trouble::plain("That took too long. Start again.") };
+        tell(&mut launcher, Err(over));
+        assert_eq!(launcher.network.step, Some(Step::Join));
+        press(&mut launcher, "", "network-join-again.png");
+
+        // Signed in and new on the server.
+        launcher.settings.network = Some("someone@example.org".into());
+        let _ = launcher.update(send(Message::Close));
+        press(&mut launcher, "", "network-offer-in.png");
+        let server = launcher.server.clone().unwrap();
+        let new = Entry::New { claim: "c".into(), new: Some(true) };
+        launcher.signing_in = true;
+        let _ = launcher.update(send(Message::Entered(server.clone(), Err(new))));
+        assert_eq!(launcher.network.step, Some(Step::Choose));
+        assert!(!launcher.network.is_full(false), "it takes an invite");
+        press(&mut launcher, "I have an account here", "network-choose.png");
+        typed(&mut launcher, Field::Login, "anna");
+        typed(&mut launcher, Field::Password, "old horse 1");
+        press(&mut launcher, "Use this account", "network-own.png");
+        let why = Trouble { code: true, ..Trouble::plain("Type the code from your app.") };
+        tell(&mut launcher, Err(why));
+        assert_eq!(launcher.network.fields(false), [Field::Code]);
+        assert_eq!(launcher.network.text(Field::Password), "old horse 1");
+        press(&mut launcher, "", "network-own-code.png");
+
+        let _ = launcher.update(send(Message::Answered(
+            launcher.network.asked,
+            Ok(Reply::In(Box::new(signed("anna", Some("Anna"))))),
+        )));
+        assert_eq!((launcher.accounts(), launcher.network.step), (vec!["anna"], None));
+        assert!(is_marked(&server, "anna"));
+        press(&mut launcher, "", "network-in.png");
+
+        // Another Network account plays as somebody else, so the first one goes.
+        launcher.resuming = Some("anna".into());
+        let other = Ok(Box::new(signed("nw_1", None)));
+        let _ = launcher.update(send(Message::Entered(server.clone(), other)));
+        assert_eq!(launcher.accounts(), ["nw_1"]);
+        assert!(!is_marked(&server, "anna"));
+
+        let _ = launcher.update(send(Message::SignOut));
+        assert!(launcher.accounts().is_empty() && !is_marked(&server, "nw_1"));
+        assert_eq!(launcher.settings.network, None);
+    }
+
+    #[test]
+    fn a_servers_own_account_is_made_in_the_launcher() {
+        let own = tempfile::tempdir().unwrap();
+        let mut launcher = joining(own.path());
+        press(&mut launcher, "Use an account of this server", "network-offer-own.png");
+        assert!(launcher.own_form && !launcher.offers_network());
+        launcher.info.as_mut().unwrap().join = Some("invite".into());
+        press(&mut launcher, "Create an account", "network-own-form.png");
+        assert_eq!(launcher.network.step, Some(Step::Server));
+        for (field, text) in [
+            (Field::Login, "anna"),
+            (Field::Name, "Anna"),
+            (Field::Email, "someone@example.org"),
+            (Field::Password, "correct horse"),
+        ] {
+            typed(&mut launcher, field, text);
+        }
+        assert!(!launcher.network.is_full(true) && launcher.network.is_full(false));
+        press(&mut launcher, "", "network-server.png");
+        keys::tests::each_look(|shade, size, look| {
+            let _ = launcher.update(app::Message::Shade(shade));
+            let theme = launcher.theme.clone();
+            let mut window = keys::tests::Window::new(crate::view::view(&launcher), size);
+            window.save(&theme, &format!("network-server-{look}"));
+        });
+        tell(&mut launcher, Ok(Reply::Wait(Step::ServerCode, "w".into())));
+        press(&mut launcher, "", "network-server-code.png");
+        tell(&mut launcher, Ok(Reply::Made(false)));
+        assert!(launcher.signing_in && launcher.network.step.is_none());
+        assert_eq!(launcher.name, "anna");
+
+        let _ = launcher.update(send(Message::Open(Step::Server)));
+        tell(&mut launcher, Ok(Reply::Made(true)));
+        press(&mut launcher, "Close", "network-waits.png");
+        assert_eq!(launcher.network.step, None);
+    }
+
+    #[test]
+    fn only_its_own_network_is_trusted() {
+        let own = tempfile::tempdir().unwrap();
+        let mut launcher = joining(own.path());
+        launcher.info.as_mut().unwrap().network = Some("https://other.example.org".into());
+        assert!(!launcher.offers_network());
+        let info = launcher.info.clone().unwrap();
+        assert!(matches!(pass(&launcher.agent, &info), Err(Refused::Failed(_))));
+        let _ = launcher.update(send(Message::Open(Step::Account)));
+        launcher.settings.network = Some("someone@example.org".into());
+        press(&mut launcher, "", "network-account.png");
+        assert_eq!(hidden("someone@example.org"), "so***@example.org");
+        let _ = launcher.update(send(Message::Open(Step::SignIn)));
+        press(&mut launcher, "I forgot my password", "network-sign-in.png");
+        press(&mut launcher, "", "network-forgot.png");
+    }
+}

@@ -13,6 +13,7 @@ use ureq::Agent;
 use zeroize::Zeroizing;
 
 use crate::server::{self, ServerInfo};
+use crate::texts::language;
 
 pub const EXE: &str = "Trove_x64.exe";
 const CHANNEL: &str = "131";
@@ -39,6 +40,14 @@ pub struct SignedIn {
     pub ticket: Ticket,
     /// What signs in next time in place of the password, when the player keeps the sign-in.
     pub token: Option<Zeroizing<String>>,
+}
+
+#[cfg(test)]
+impl SignedIn {
+    pub fn made_up(name: &str, shown: Option<&str>) -> Self {
+        let (name, shown) = (name.to_owned(), shown.map(str::to_owned));
+        Self { name, shown, ticket: Ticket(Zeroizing::new("t".into())), token: None }
+    }
 }
 
 #[derive(Deserialize)]
@@ -93,19 +102,73 @@ fn url(info: &ServerInfo, what: &str) -> String {
     format!("{}/launcher/{what}", info.login.trim_end_matches('/'))
 }
 
-fn ask(
+/// What a server answers to a player of the Network.
+pub enum Entered {
+    In(SignedIn),
+    /// They have no account there; `new` is `open` or `invite` when they may have a new one.
+    New {
+        claim: String,
+        new: Option<String>,
+    },
+}
+
+#[derive(Deserialize)]
+struct NewHere {
+    claim: String,
+    new: Option<String>,
+}
+
+pub fn ask_network(
     agent: &Agent,
     info: &ServerInfo,
     what: &str,
     form: &[(&str, &str)],
-) -> Result<SignedIn, Refused> {
-    let sent = agent.post(url(info, what)).send_form(form.iter().copied());
+) -> Result<Entered, Refused> {
+    let (status, text, code, _) = post(agent, info, what, form)?;
+    if status == 202 {
+        let new: Option<NewHere> = serde_json::from_str(&text).ok();
+        let unread = || Refused::Failed(t!("play.the_servers_answer_cannot_be_used").into());
+        return new.map(|NewHere { claim, new }| Entered::New { claim, new }).ok_or_else(unread);
+    }
+    // 409: somebody has that account already. 410: it took too long.
+    let read = read_answer(if matches!(status, 409 | 410) { 403 } else { status }, &text);
+    match (read, code) {
+        (Ok(signed), _) => Ok(Entered::In(signed)),
+        (Err(Refused::Told(why)), Some(mailed)) => {
+            Err(Refused::Code { mailed, wrong: status == 401, why })
+        }
+        (Err(refused), _) => Err(refused),
+    }
+}
+
+/// The status, the text, whether a code that it asks for is mailed, and whether it ended a kept
+/// sign-in.
+type Said = (u16, Zeroizing<String>, Option<bool>, bool);
+
+fn post(
+    agent: &Agent,
+    info: &ServerInfo,
+    what: &str,
+    form: &[(&str, &str)],
+) -> Result<Said, Refused> {
+    let request = agent.post(url(info, what)).header("Accept-Language", language().tag());
+    let sent = request.send_form(form.iter().copied());
     let mut answer = sent.map_err(|error| Refused::Failed(server::unreachable(&error)))?;
     let status = answer.status().as_u16();
     let ended = answer.headers().contains_key(ENDED);
     let from = answer.headers().get(CODE).map(|from| from == "email");
     let body = answer.body_mut().with_config().limit(TICKET_MAX);
     let text = Zeroizing::new(body.read_to_string().unwrap_or_default());
+    Ok((status, text, from, ended))
+}
+
+fn ask(
+    agent: &Agent,
+    info: &ServerInfo,
+    what: &str,
+    form: &[(&str, &str)],
+) -> Result<SignedIn, Refused> {
+    let (status, text, from, ended) = post(agent, info, what, form)?;
     match (read_answer(status, &text), from) {
         (Err(Refused::Told(why)), Some(mailed)) => {
             Err(Refused::Code { mailed, wrong: status == 401, why })
@@ -375,6 +438,8 @@ mod tests {
             banner: None,
             banner_link: None,
             sign_up: None,
+            join: None,
+            network: None,
             api: None,
             account: false,
             bug_reports: false,
