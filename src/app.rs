@@ -876,7 +876,7 @@ impl Launcher {
         };
         let build = info.build.clone();
         let (free, default) = (self.games.is_empty(), self.settings.is_default(&self.own, &folder));
-        let wanted = self.settings.upscalers;
+        let wanted = !self.settings.no_upscalers;
         self.progress = Arc::default();
         self.files = Files::Checking;
         let (agent, progress) = (self.agent.clone(), Arc::clone(&self.progress));
@@ -1808,7 +1808,7 @@ impl Launcher {
                 }
             }
             Message::Upscalers(on) if self.may_upscale() => {
-                self.settings.upscalers = on;
+                self.settings.no_upscalers = !on;
                 self.save();
                 self.fetch_next = on && matches!(self.files, Files::Ready);
                 return self.check(false);
@@ -3215,6 +3215,8 @@ pub mod tests {
             }
         };
         let dll = launcher.folder().join("upscalers").join("fsr.dll");
+        assert!(!launcher.settings.no_upscalers, "on unless unticked");
+        launcher.settings.no_upscalers = true;
         let task = launcher.check(false);
         run(&mut launcher, task);
         assert!(matches!(launcher.files, Files::Ready) && !dll.exists());
@@ -3227,7 +3229,7 @@ pub mod tests {
         assert_eq!(launcher.trouble.as_ref().map(|(_, why)| why.as_str()), None);
         assert!(matches!(launcher.files, Files::Ready));
         assert_eq!(std::fs::read(&dll).unwrap(), b"sharp");
-        assert!(Settings::load(own.path()).upscalers);
+        assert!(!Settings::load(own.path()).no_upscalers);
         let server = launcher.settings.server.clone();
         launcher.settings.server.clone_from(&launcher.server);
         look_at(&mut launcher, "upscalers", "leave");
@@ -3235,7 +3237,7 @@ pub mod tests {
 
         launcher.games.push(Game::running("anna"));
         let _ = launcher.update(Message::Upscalers(false));
-        assert!(launcher.settings.upscalers, "a game uses them");
+        assert!(!launcher.settings.no_upscalers, "a game uses them");
         launcher.games.clear();
         let task = launcher.update(Message::Upscalers(false));
         run(&mut launcher, task);

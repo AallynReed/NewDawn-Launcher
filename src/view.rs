@@ -619,14 +619,14 @@ fn settings(app: &Launcher) -> Part<'_> {
         Some(size) => t!("view.get_the_upscaling_files_with_size", size),
         None => t!("view.get_the_upscaling_files").to_owned(),
     };
-    let upscalers = checkbox(app.settings.upscalers)
+    let upscalers = checkbox(!app.settings.no_upscalers)
         .label(label)
         .on_toggle_maybe(app.may_upscale().then_some(Message::Upscalers))
         .size(18)
         .text_size(15)
         .style(look::check)
         .font(look::font());
-    let offered = files && (size.is_some() || app.settings.upscalers);
+    let offered = files && (size.is_some());
     parts = parts.push(offered.then(|| reach(upscalers, true)));
     let pings = checkbox(!app.settings.no_ping)
         .label(t!("servers.show_the_ping"))
