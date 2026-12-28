@@ -50,6 +50,7 @@ minutes = {minutes} min
 hours = {hours} h {minutes} min
 check_the_files = Dateien prüfen
 start_without_mods = Ohne Mods starten
+refresh = Neu laden (F5)
 settings = Einstellungen
 chosen = Gewählt: {folder}
 move_the_installed_game_there_or = Das installierte Spiel dorthin verschieben, oder es lassen und das Spiel dort neu installieren?

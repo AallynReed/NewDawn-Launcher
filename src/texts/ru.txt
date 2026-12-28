@@ -50,6 +50,7 @@ minutes = {minutes} мин
 hours = {hours} ч {minutes} мин
 check_the_files = Проверить файлы
 start_without_mods = Запустить без модов
+refresh = Проверить (F5)
 settings = Настройки
 chosen = Выбрано: {folder}
 move_the_installed_game_there_or = Перенести туда установленную игру или оставить её и установить игру там заново?

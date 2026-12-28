@@ -264,6 +264,13 @@ pub fn found(agent: &Agent, url: &str, most: u64) -> Result<Option<Vec<u8>>, Str
     body.read_to_vec().map(Some).map_err(|error| unreachable(&error))
 }
 
+/// What changes with the file at `url`, without fetching it: its ETag, or when it was written.
+pub fn stamp(agent: &Agent, url: &str) -> Option<String> {
+    let answer = agent.head(url).call().ok().filter(|answer| answer.status() == 200)?;
+    let says = |name| answer.headers().get(name)?.to_str().ok().map(str::to_owned);
+    says("etag").or_else(|| says("last-modified"))
+}
+
 pub fn unreachable(error: &ureq::Error) -> String {
     use ureq::Error::{ConnectionFailed, HostNotFound, Io, Timeout};
     match error {

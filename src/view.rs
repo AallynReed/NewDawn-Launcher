@@ -356,6 +356,14 @@ fn state(app: &Launcher) -> (&'static str, bool, String) {
     if app.info.is_none() {
         return (t!("view.try_again"), true, String::new());
     }
+    if app.refreshing && matches!(app.files, Files::Ready | Files::Lacking(..)) {
+        let (label, enabled, _) = files_state(app);
+        return (label, enabled, t!("view.asking_the_server").into());
+    }
+    files_state(app)
+}
+
+fn files_state(app: &Launcher) -> (&'static str, bool, String) {
     match &app.files {
         Files::Unknown => (t!("view.check_again"), true, String::new()),
         Files::Checking => (t!("view.stop"), true, t!("view.checking_the_games_files").into()),
@@ -442,6 +450,15 @@ fn help<'a>(app: &Launcher) -> Option<Part<'a>> {
     Some(row![].push(check).push(bare).spacing(18).into())
 }
 
+pub const REFRESH: &str = "\u{e72c}";
+
+fn refresh(app: &Launcher) -> Part<'_> {
+    let icon = look::label(REFRESH).size(16).font(iced::Font::with_name("Segoe MDL2 Assets"));
+    let press = app.may_refresh().then_some(Message::Refresh);
+    let button = button(icon).padding([8, 6]).style(look::link).on_press_maybe(press);
+    hint(reach(button, true), t!("view.refresh"))
+}
+
 fn game(app: &Launcher) -> Part<'_> {
     let (label, enabled, under) = state(app);
     let main = button(center(strong(label, 21.0)))
@@ -459,9 +476,8 @@ fn game(app: &Launcher) -> Part<'_> {
         let total = app.progress.total.load(Ordering::Relaxed).max(1) as f32;
         side = side.push(progress_bar(0.0..=total, done).girth(8).style(look::bar));
     }
-    if !under.is_empty() {
-        side = side.push(words(under, 15.0, look::INK_2));
-    }
+    let under = container(words(under, 15.0, look::INK_2)).padding([5, 0]).width(Length::Fill);
+    side = side.push(row![under].push(app.server.is_some().then(|| refresh(app))).spacing(10));
     if app.signing_up && app.asks_name() {
         side = side.push(words(t!("view.make_the_account_on_the_website"), 14.0, look::MARK));
     }

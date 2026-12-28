@@ -50,6 +50,7 @@ minutes = {minutes} min
 hours = {hours} h {minutes} min
 check_the_files = Verificar os ficheiros
 start_without_mods = Iniciar sem mods
+refresh = Recarregar (F5)
 settings = Definições
 chosen = Escolhida: {folder}
 move_the_installed_game_there_or = Mover para lá o jogo instalado, ou deixá-lo e instalar lá o jogo de novo?

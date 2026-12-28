@@ -207,9 +207,13 @@ mod tests {
         let packed = Some(copy.len() as u64);
         let long_file = FileEntry { packed, ..entry("ui/long.txt", &long) };
         let own = FileEntry { changes: true, ..entry("own.cfg", b"new") };
-        let now = FileList { build: "A".into(), files: vec![entry("a", b"one"), entry("b", b"b")] };
+        let now = FileList {
+            build: "A".into(),
+            files: vec![entry("a", b"one"), entry("b", b"b")],
+            stamp: None,
+        };
         let files = vec![entry("a", b"two"), entry("B", b"b"), long_file.clone(), own];
-        let coming = FileList { build: "B".into(), files };
+        let coming = FileList { build: "B".into(), files, stamp: None };
         let (base, asked) = pages(vec![
             ("builds/B.json".into(), serde_json::to_vec(&coming).unwrap()),
             (entry("", b"one").sha256, b"one".to_vec()),

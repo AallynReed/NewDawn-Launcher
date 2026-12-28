@@ -50,6 +50,7 @@ minutes = {minutes}분
 hours = {hours}시간 {minutes}분
 check_the_files = 파일 확인
 start_without_mods = 모드 없이 시작
+refresh = 새로고침 (F5)
 settings = 설정
 chosen = 선택한 폴더: {folder}
 move_the_installed_game_there_or = 설치된 게임을 그곳으로 옮길까요, 아니면 그대로 두고 그곳에 게임을 다시 설치할까요?

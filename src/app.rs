@@ -42,7 +42,7 @@ const SIGN_IN_LASTS: Duration = Duration::from_secs(11 * 3600);
 const TOO_SOON: Duration = Duration::from_secs(20);
 
 /// How long the server's last answer is good for when the window gets the focus.
-const STALE: Duration = Duration::from_secs(5 * 60);
+const STALE: Duration = Duration::from_secs(30);
 
 pub fn run() -> iced::Result {
     let settings = Settings::load(&settings::own_folder());
@@ -188,8 +188,11 @@ pub enum Message {
     /// Time to see whether there is something new.
     Watch,
     Focused,
-    /// What the server at this address says while the launcher is open, and a newer launcher.
-    Looked(String, Result<Box<ServerInfo>, String>, Result<Option<String>, String>),
+    /// What the server at this address says while the launcher is open, a newer launcher, and the
+    /// stamp of the list of the game's files.
+    Looked(String, Result<Box<ServerInfo>, String>, Result<Option<String>, String>, Option<String>),
+    /// Looks for news now, and at the game's files.
+    Refresh,
     UpdateLauncher,
     LauncherUpdated(Result<Option<PathBuf>, String>),
     Updated(Box<ServerInfo>, Result<Option<PathBuf>, String>),
@@ -287,6 +290,10 @@ pub struct Launcher {
     pub newer: Option<String>,
     /// When the server was asked last.
     asked: Instant,
+    /// The player asked for news, which are on their way.
+    pub refreshing: bool,
+    /// The stamp of the file list that the game was checked against last.
+    stamp: Option<String>,
     /// The banner's pictures, the one shown first.
     pub banners: VecDeque<Handle>,
     pub files: Files,
@@ -412,6 +419,8 @@ impl Launcher {
             updating: false,
             newer: None,
             asked: Instant::now(),
+            refreshing: false,
+            stamp: None,
             banners: VecDeque::new(),
             files: Files::Unknown,
             progress: Arc::default(),
@@ -710,6 +719,7 @@ impl Launcher {
             return operation::focus("server");
         };
         self.asking = true;
+        self.refreshing = false;
         self.asked = Instant::now();
         self.trouble = None;
         let agent = self.agent.clone();
@@ -731,8 +741,33 @@ impl Launcher {
             let info = server::info(&agent, &server);
             let base = info.as_ref().ok().and_then(|info| info.files.as_deref());
             let newer = base.map_or(Ok(None), |base| update::version(&agent, base));
-            Message::Looked(server, info.map(Box::new), newer)
+            let stamp = info.as_ref().ok().zip(base);
+            let stamp = stamp.and_then(|(info, base)| files::stamp(&agent, base, &info.build));
+            Message::Looked(server, info.map(Box::new), newer, stamp)
         })
+    }
+
+    /// Whether the player can ask for news now.
+    pub fn may_refresh(&self) -> bool {
+        let quiet = !self.asking && !self.updating && !self.refreshing;
+        quiet && self.server.is_some() && self.may_check()
+    }
+
+    /// Whether a look at the game's files would hold up nothing.
+    fn may_check(&self) -> bool {
+        !self.busy() && !self.signing_in && !self.checking_mods && self.queue.is_empty()
+    }
+
+    fn refresh(&mut self) -> Task<Message> {
+        if !self.may_refresh() {
+            return Task::none();
+        }
+        if self.info.is_none() {
+            return self.ask_server();
+        }
+        self.trouble = None;
+        self.refreshing = true;
+        Task::batch([self.look(Duration::ZERO), self.look_around(true)])
     }
 
     /// Takes what is new; a running game goes on as it is.
@@ -741,14 +776,22 @@ impl Launcher {
         server: &str,
         answer: Result<Box<ServerInfo>, String>,
         newer: Result<Option<String>, String>,
+        stamp: Option<String>,
     ) -> Task<Message> {
-        if self.server.as_deref() != Some(server) || self.asking || self.updating {
+        if self.server.as_deref() != Some(server) || self.asking {
+            return Task::none();
+        }
+        let asked = std::mem::take(&mut self.refreshing);
+        if self.updating {
             return Task::none();
         }
         let info = match answer {
             Ok(info) => *info,
             Err(why) => {
                 self.say(&format!("Nothing new: {why}"));
+                if asked {
+                    self.trouble = Some((Place::Server, why));
+                }
                 return Task::none();
             }
         };
@@ -756,21 +799,24 @@ impl Launcher {
             Ok(newer) => self.newer = newer,
             Err(why) => self.say(&why),
         }
-        let Some(before) =
-            self.info.replace(info).filter(|before| Some(before) != self.info.as_ref())
-        else {
+        let Some(before) = self.info.replace(info) else {
             return Task::none();
         };
         let info = self.info.as_ref().expect("it was just put there");
         let new_build = info.build != before.build || info.files != before.files;
         let banner =
             if info.banner == before.banner { Task::none() } else { self.fetch_banner(info) };
-        if !new_build {
-            return banner;
+        if new_build {
+            self.say(&format!("The server plays build {} now.", info.build));
         }
-        self.say(&format!("The server plays build {} now.", info.build));
+        // The files of a build can change too.
+        let new_files = stamp.is_some() && stamp != self.stamp;
         // A download or check under way looks at the build again when it ends.
-        let check = if self.busy() { Task::none() } else { self.check(false) };
+        let check = if new_build && !self.busy() || (new_files || asked) && self.may_check() {
+            self.check(false)
+        } else {
+            Task::none()
+        };
         Task::batch([banner, check])
     }
 
@@ -833,9 +879,11 @@ impl Launcher {
                 };
                 Ok((Arc::new(list), lacks))
             };
+            // Asked first: a list that changes in between is then looked at again.
+            let stamp = files::stamp(&agent, &base, &build);
             let checked = match files::list(&agent, &base, &build) {
                 Ok(list) => {
-                    let checked = look(list);
+                    let checked = look(FileList { stamp, ..list });
                     if let Ok((list, _)) = &checked {
                         files::keep_list(&folder, list);
                     }
@@ -1988,8 +2036,8 @@ impl Launcher {
             Message::Watch => {
                 // Not every launcher at the same moment.
                 self.see_windows();
-                let spread = Duration::from_millis(u64::from(std::process::id()) * 7919 % 180_000);
-                let news = self.look(Duration::from_secs(9 * 60) + spread);
+                let spread = Duration::from_millis(u64::from(std::process::id()) * 7919 % 30_000);
+                let news = self.look(Duration::from_secs(105) + spread);
                 return Task::batch([news, self.look_around(false)]);
             }
             Message::Focused => {
@@ -2002,7 +2050,10 @@ impl Launcher {
                     news
                 };
             }
-            Message::Looked(server, answer, newer) => return self.looked(&server, answer, newer),
+            Message::Looked(server, answer, newer, stamp) => {
+                return self.looked(&server, answer, newer, stamp);
+            }
+            Message::Refresh => return self.refresh(),
             Message::UpdateLauncher => return self.update_launcher(),
             Message::LauncherUpdated(done) => {
                 self.updating = false;
@@ -2023,7 +2074,8 @@ impl Launcher {
             {
                 return self.check(false);
             }
-            Message::Checked(Ok((_, lacks))) if lacks.files == 0 => {
+            Message::Checked(Ok((list, lacks))) if lacks.files == 0 => {
+                self.stamp.clone_from(&list.stamp);
                 if lacks.removed > 0 {
                     self.say(&format!("{} files of an earlier build removed.", lacks.removed));
                 }
@@ -2033,6 +2085,7 @@ impl Launcher {
                 }
             }
             Message::Checked(Ok((list, lacks))) => {
+                self.stamp.clone_from(&list.stamp);
                 self.say(&format!("{} files to download.", lacks.files));
                 self.files = Files::Lacking(list, lacks);
             }
@@ -2463,6 +2516,7 @@ impl Launcher {
             return Task::none();
         };
         match key {
+            Named::F5 => return self.refresh(),
             Named::Tab => {
                 let over = self.settings_open || self.link.is_some() || self.bug.open;
                 let over = over || self.network.step.is_some();
@@ -2635,6 +2689,7 @@ pub mod tests {
         let own = tempfile::tempdir().unwrap();
         let mut launcher = ready(own.path());
         launcher.info.as_mut().unwrap().discord_app = Some("1".into());
+        launcher.info.as_mut().unwrap().build = "STABLE-103-475-A-340518".into();
         launcher.settings.server.clone_from(&launcher.server);
         look_at(&mut launcher, "play-form", "");
         launcher.asks_code = Some(true);
@@ -3011,7 +3066,8 @@ pub mod tests {
         let info = launcher.info.clone().unwrap();
         let mut look = |server: &str, info: Result<ServerInfo, String>, newer: Option<&str>| {
             let newer = Ok(newer.map(str::to_owned));
-            let _ = launcher.update(Message::Looked(server.into(), info.map(Box::new), newer));
+            let _ =
+                launcher.update(Message::Looked(server.into(), info.map(Box::new), newer, None));
             launcher.trouble.is_none() && launcher.games.len() == 1
         };
         assert!(look(&server, Err("The server cannot be reached.".into()), None));
@@ -3022,12 +3078,14 @@ pub mod tests {
         assert!(matches!(launcher.files, Files::Ready));
         press(&mut launcher, "", "news");
 
-        let list = |build: &str| Arc::new(FileList { build: build.into(), files: Vec::new() });
+        let list = |build: &str| {
+            Arc::new(FileList { build: build.into(), files: Vec::new(), stamp: None })
+        };
         let lacks = Lacks { files: 2, bytes: 2_000_000, ..Lacks::default() };
         launcher.files = Files::Fetching;
         let files = Some("https://files.example.org".to_owned());
         let build = ServerInfo { build: "Y".into(), files, ..news };
-        let answer = Message::Looked(server, Ok(Box::new(build)), Ok(None));
+        let answer = Message::Looked(server, Ok(Box::new(build)), Ok(None), None);
         let _ = launcher.update(answer);
         assert!(matches!(launcher.files, Files::Fetching) && launcher.newer.is_none());
         let _ = launcher.update(Message::Fetched(Ok(())));
@@ -3038,6 +3096,50 @@ pub mod tests {
         assert_eq!(press(&mut launcher, "Update", "new-build"), 1);
         assert_eq!(launcher.games.len(), 1);
         assert!(launcher.trouble.as_ref().is_some_and(|(_, why)| why.contains("Close the game")));
+    }
+
+    #[test]
+    fn new_files_of_the_same_build_show() {
+        let own = tempfile::tempdir().unwrap();
+        let mut launcher = ready(own.path());
+        signed_in(&mut launcher, "anna");
+        launcher.info.as_mut().unwrap().files = Some("https://files.example.org".into());
+        let checked = |stamp: &str| {
+            let list = FileList { build: "X".into(), files: Vec::new(), stamp: Some(stamp.into()) };
+            Message::Checked(Ok((Arc::new(list), Lacks::default())))
+        };
+        let looked = |launcher: &Launcher, stamp: Option<&str>| {
+            let info = Box::new(launcher.info.clone().unwrap());
+            let server = launcher.server.clone().unwrap();
+            Message::Looked(server, Ok(info), Ok(None), stamp.map(str::to_owned))
+        };
+        let checks = |launcher: &Launcher| matches!(launcher.files, Files::Checking);
+        let _ = launcher.update(checked("one"));
+        for (stamp, looks) in [(Some("one"), false), (None, false), (Some("two"), true)] {
+            let _ = launcher.update(looked(&launcher, stamp));
+            assert_eq!(checks(&launcher), looks, "{stamp:?}");
+        }
+        let _ = launcher.update(checked("two"));
+        launcher.signing_in = true;
+        let _ = launcher.update(looked(&launcher, Some("three")));
+        assert!(!checks(&launcher), "not while a game is about to start");
+        launcher.signing_in = false;
+        let _ = launcher.update(looked(&launcher, Some("three")));
+        assert!(checks(&launcher));
+        let _ = launcher.update(checked("three"));
+
+        assert_eq!(press(&mut launcher, view::REFRESH, "refresh"), 1);
+        assert!(launcher.refreshing && !launcher.may_refresh());
+        press(&mut launcher, "", "refreshing");
+        let _ = launcher.update(looked(&launcher, Some("three")));
+        assert!(checks(&launcher) && !launcher.refreshing, "the player asked");
+        let _ = launcher.update(checked("three"));
+        let _ = launcher.update(Message::Refresh);
+        let why = Err("The server cannot be reached.".to_owned());
+        let server = launcher.server.clone().unwrap();
+        let _ = launcher.update(Message::Looked(server, why, Ok(None), None));
+        assert!(launcher.trouble.is_some() && !launcher.refreshing);
+        assert!(matches!(launcher.files, Files::Ready));
     }
 
     #[test]
@@ -3082,6 +3184,7 @@ pub mod tests {
                 launcher.server.clone().unwrap(),
                 Ok(Box::new(info.clone())),
                 Ok(None),
+                None,
             ));
             let year = seasons::of_the_year(chrono::Utc::now()).key;
             let shown = if shown.is_empty() { year } else { shown };
@@ -3095,7 +3198,7 @@ pub mod tests {
         .unwrap()
         .colours;
         let server = launcher.server.clone().unwrap();
-        let _ = launcher.update(Message::Looked(server, Ok(Box::new(info)), Ok(None)));
+        let _ = launcher.update(Message::Looked(server, Ok(Box::new(info)), Ok(None), None));
         assert!(launcher.theme != plain && launcher.title().contains("Red Hill"));
         launcher.settings_open = false;
         launcher.still = false;
@@ -3269,7 +3372,7 @@ pub mod tests {
         assert!(launcher.ahead.state == State::Getting);
         launcher.settings_open = false;
 
-        let list = Arc::new(FileList { build: "Y".into(), files: Vec::new() });
+        let list = Arc::new(FileList { build: "Y".into(), files: Vec::new(), stamp: None });
         let lacks = Lacks { files: 3, ..Lacks::default() };
         launcher.info.as_mut().unwrap().build = "Y".into();
         let _ = launcher.update(Message::Checked(Ok((list, lacks))));
@@ -3612,12 +3715,12 @@ pub mod tests {
             let size = Size::new(1000.0, 640.0);
             keys::tests::Window::new(view::view(launcher), size).stops(over)
         };
-        // Four tabs, two fields, the tick, "Create an account" and Settings.
-        assert_eq!(stops(&launcher, false), 9);
+        // Four tabs, two fields, the tick, "Create an account", Refresh and Settings.
+        assert_eq!(stops(&launcher, false), 10);
         signed_in(&mut launcher, "anna");
         signed_in(&mut launcher, "bert");
-        // Four tabs, four for each account, "Add an account", Play and Settings.
-        assert_eq!(stops(&launcher, false), 15);
+        // Four tabs, four for each account, "Add an account", Play, Refresh and Settings.
+        assert_eq!(stops(&launcher, false), 16);
         launcher.settings_open = true;
         let size = Size::new(1000.0, 640.0);
         let theme = launcher.theme.clone();

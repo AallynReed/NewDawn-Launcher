@@ -17,6 +17,7 @@ It is a beta version. Not affiliated with or endorsed by Gamigo or Trion Worlds.
 - **Separate install:** never touches Glyph or Steam
 - **Checked files:** every download is verified, and damaged files can be repaired
 - **Automatic updates:** signed, for the launcher itself
+- **Always current:** looks for news and new game files every two minutes, or when you press Refresh
 - **Several accounts:** play them side by side
 - **Mods:** install, update, share and switch between profiles
 - **Live news:** players online, events and contest winners

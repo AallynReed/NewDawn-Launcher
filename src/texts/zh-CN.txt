@@ -50,6 +50,7 @@ minutes = {minutes} 分钟
 hours = {hours} 小时 {minutes} 分钟
 check_the_files = 检查文件
 start_without_mods = 不带模组启动
+refresh = 刷新 (F5)
 settings = 设置
 chosen = 已选择：{folder}
 move_the_installed_game_there_or = 要把已安装的游戏移到那里，还是保留它并在那里重新安装游戏？

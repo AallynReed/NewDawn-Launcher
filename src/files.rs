@@ -28,6 +28,9 @@ pub const OWN: &str = ".libretrv";
 pub struct FileList {
     pub build: String,
     pub files: Vec<FileEntry>,
+    /// Its [`stamp`], where that was asked for.
+    #[serde(skip)]
+    pub stamp: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -93,6 +96,11 @@ pub fn list(agent: &Agent, base: &str, build: &str) -> Result<FileList, String> 
     let list: FileList = serde_json::from_slice(&bytes)
         .map_err(|_| t!("files.the_file_list_cannot_be_read").to_owned())?;
     checked(list, build)
+}
+
+/// What tells the list of `build` as it is now from the ones before it, when the host says so.
+pub fn stamp(agent: &Agent, base: &str, build: &str) -> Option<String> {
+    server::stamp(agent, &format!("{base}/builds/{build}.json"))
 }
 
 /// The newest launcher that a server hands out.
@@ -939,13 +947,41 @@ pub mod tests {
 
     #[test]
     fn a_list_for_another_build_or_with_a_bad_file_is_refused() {
-        let list = |path: &str| FileList { build: "B".into(), files: vec![entry(path, b"x")] };
+        let list = |path: &str| FileList {
+            build: "B".into(),
+            files: vec![entry(path, b"x")],
+            stamp: None,
+        };
         assert!(checked(list("x"), "B").is_ok());
         assert!(checked(list("x"), "C").is_err());
         assert!(checked(list("../x"), "B").is_err());
         let mut odd = list("x");
         odd.files[0].sha256 = "../..".into();
         assert!(checked(odd, "B").is_err());
+    }
+
+    #[test]
+    fn a_list_has_a_stamp_where_the_host_gives_one() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let written = "Last-Modified: Mon, 28 Dec 2026 15:40:54 GMT\r\n";
+            for says in ["ETag: \"6b\"\r\n", written, ""] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let lines = BufReader::new(stream.try_clone().unwrap()).lines();
+                let asked: Vec<String> =
+                    lines.map_while(Result::ok).take_while(|line| !line.is_empty()).collect();
+                assert!(asked[0].starts_with("HEAD /builds/B.json "));
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: 9\r\n{says}Connection: close\r\n\r\n"
+                );
+                stream.write_all(head.as_bytes()).unwrap();
+            }
+        });
+        let agent = server::agent();
+        let stamps = [(); 3].map(|()| stamp(&agent, &base, "B"));
+        let written = "Mon, 28 Dec 2026 15:40:54 GMT";
+        assert_eq!(stamps.each_ref().map(Option::as_deref), [Some("\"6b\""), Some(written), None]);
     }
 
     #[test]
@@ -959,7 +995,7 @@ pub mod tests {
             entry("empty", &bodies[2]),
         ];
         files.push(FileEntry { changes: true, ..entry("own.cfg", &bodies[0]) });
-        let list = FileList { build: "B".into(), files };
+        let list = FileList { build: "B".into(), files, stamp: None };
         let (base, _) = serve(bodies.to_vec(), None);
         let (agent, progress) = (server::agent(), Progress::default());
         let lacks = |every| -> Vec<String> {
@@ -1012,7 +1048,7 @@ pub mod tests {
     #[test]
     fn a_game_that_was_there_first_is_left_alone() {
         let dir = tempfile::tempdir().unwrap();
-        let list = FileList { build: "B".into(), files: vec![entry("x", b"x")] };
+        let list = FileList { build: "B".into(), files: vec![entry("x", b"x")], stamp: None };
         let check = |folder: &Path| missing(&list, folder, false, &Progress::default()).map(drop);
         let game = |folder: &Path| {
             fs::create_dir_all(folder).unwrap();
@@ -1039,7 +1075,7 @@ pub mod tests {
         let paths = ["a.exe", "ui/Old/a.swf", "ui/old2.swf", "changed", "mods/x.tmod", "Trove.cfg"];
         let mut files: Vec<FileEntry> = paths.iter().map(|path| entry(path, b"one")).collect();
         files.push(config);
-        let old = FileList { build: "A".into(), files };
+        let old = FileList { build: "A".into(), files, stamp: None };
         let progress = Progress::default();
         let all = missing(&old, &game, false, &progress).unwrap();
         fetch(&server::agent(), &base, &game, &all, &progress).unwrap();
@@ -1050,7 +1086,7 @@ pub mod tests {
         assert_eq!(tidy(&old, &game), 0);
 
         let files = vec![entry("A.EXE", b"one"), entry("new", b"two")];
-        let new = FileList { build: "B".into(), files };
+        let new = FileList { build: "B".into(), files, stamp: None };
         // An install by a launcher that did not write down what it fetched.
         fs::remove_file(fetched_file(&game)).unwrap();
         let lacking = missing(&new, &game, true, &progress).unwrap();
@@ -1067,7 +1103,7 @@ pub mod tests {
         assert!(!game.join("ui/Old").exists() && !game.join("ui/old2.swf").exists());
         assert_eq!(tidy(&new, &game), 0);
 
-        let empty = FileList { build: "C".into(), files: Vec::new() };
+        let empty = FileList { build: "C".into(), files: Vec::new(), stamp: None };
         fs::write(game.join(OWN).join(FOREIGN), "").unwrap();
         assert_eq!(tidy(&empty, &game), 0, "another's game is left alone");
     }
@@ -1075,7 +1111,7 @@ pub mod tests {
     #[test]
     fn a_folder_remembers_who_made_it() {
         let dir = tempfile::tempdir().unwrap();
-        let list = FileList { build: "B".into(), files: vec![entry("x", b"x")] };
+        let list = FileList { build: "B".into(), files: vec![entry("x", b"x")], stamp: None };
         let check = |name: &str| {
             let folder = dir.path().join(name);
             missing(&list, &folder, false, &Progress::default()).unwrap();
@@ -1094,7 +1130,7 @@ pub mod tests {
     fn the_list_is_kept_for_its_build() {
         let dir = tempfile::tempdir().unwrap();
         fs::create_dir_all(dir.path().join(OWN)).unwrap();
-        let list = FileList { build: "B".into(), files: vec![entry("x", b"x")] };
+        let list = FileList { build: "B".into(), files: vec![entry("x", b"x")], stamp: None };
         assert!(kept_list(dir.path(), "B").is_none());
         keep_list(dir.path(), &list);
         assert_eq!(kept_list(dir.path(), "B").unwrap().files, list.files);

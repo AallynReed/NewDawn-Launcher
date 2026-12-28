@@ -50,6 +50,7 @@ minutes = {minutes} นาที
 hours = {hours} ชม. {minutes} นาที
 check_the_files = ตรวจไฟล์
 start_without_mods = เริ่ม^โดยไม่มีม็อด
+refresh = รีเฟรช (F5)
 settings = ตั้งค่า
 chosen = ที่เลือก: {folder}
 move_the_installed_game_there_or = จะย้าย^เกมที่ติดตั้งแล้ว^ไปที่นั่น หรือ^ปล่อยไว้^แล้วติดตั้งเกม^ที่นั่นใหม่

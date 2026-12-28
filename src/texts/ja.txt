@@ -50,6 +50,7 @@ minutes = {minutes} 分
 hours = {hours} 時間 {minutes} 分
 check_the_files = ファイルを確認
 start_without_mods = MOD なしで起動
+refresh = 再読み込み (F5)
 settings = 設定
 chosen = 選択したフォルダー：{folder}
 move_the_installed_game_there_or = インストール済みのゲームをそこへ移動しますか？それとも残したまま、そこにもう一度インストールしますか？

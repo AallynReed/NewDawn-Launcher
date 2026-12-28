@@ -12,6 +12,7 @@ It needs no admin rights and keeps itself up to date.
 
 - **Separate install:** never touches Glyph or Steam
 - **Checked files:** every download is verified, and damaged files can be repaired
+- **Always current:** looks for news and new game files every two minutes, or when you press Refresh
 - **Several accounts:** play them side by side
 - **Mods:** install, update, share and switch between profiles
 - **Live news:** players online, events and contest winners
