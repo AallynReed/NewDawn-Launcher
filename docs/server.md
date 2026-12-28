@@ -20,6 +20,7 @@ Every address has to be `https://`, except on your own PC.
 | `POST <login>/launcher/signout` | Forgets the token |
 | `POST <login>/launcher/account/open` | Opens the account page for a login name, password and code. The other addresses under `/launcher/account` take what it gives, and are used only when `launcher.json` has `"account": true` |
 | `GET <files>/builds/<build>.json` | The build's files: path, size and SHA-256 |
+| `GET <files>/builds/upscalers.json` | Optional: the files for upscaling (AMD FSR, Intel XeSS), as the list of a build named `upscalers` whose paths all start with `upscalers/`. A player gets them after ticking them in Settings, and unticking removes them |
 | `GET <files>/builds/launcher.json` | Optional: the newest launcher as a list of one file, its version as the build, with a `signature` |
 | `GET <files>/objects/<first 2 digits>/<SHA-256>` | One file; it takes ranges, so a stopped download goes on where it was |
 | `GET <files>/objects/<first 2 digits>/<SHA-256>.packed` | The same file compressed with gzip, asked for when the build's list gives its size as `packed`. Without it the launcher takes the file itself |

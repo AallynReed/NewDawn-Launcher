@@ -98,9 +98,30 @@ pub fn list(agent: &Agent, base: &str, build: &str) -> Result<FileList, String> 
     checked(list, build)
 }
 
-/// What tells the list of `build` as it is now from the ones before it, when the host says so.
+/// The list of the files that only a player who wants them gets, and the folder they all are in.
+const UPSCALERS: &str = "upscalers";
+
+/// The files for upscaling, none when the server hands out none. They go to a folder of their own,
+/// next to the game's.
+pub fn upscalers(agent: &Agent, base: &str) -> Result<Option<FileList>, String> {
+    let bytes = server::found(agent, &format!("{base}/builds/{UPSCALERS}.json"), LIST_MAX)?;
+    let Some(bytes) = bytes else { return Ok(None) };
+    let list = serde_json::from_slice(&bytes)
+        .map_err(|_| t!("files.the_file_list_cannot_be_read").to_owned())?;
+    let list = checked(list, UPSCALERS)?;
+    let inside = |file: &FileEntry| file.path.split('/').next() == Some(UPSCALERS);
+    match list.files.iter().find(|file| !inside(file) || !file.path.contains('/')) {
+        Some(file) => Err(t!("files.the_file_list_names_a_file", path = file.path)),
+        None => Ok(Some(list)),
+    }
+}
+
+/// What tells the list of `build` as it is now, and the one for upscaling, from the ones before
+/// them, when the host says so.
 pub fn stamp(agent: &Agent, base: &str, build: &str) -> Option<String> {
-    server::stamp(agent, &format!("{base}/builds/{build}.json"))
+    let stamp = |name| server::stamp(agent, &format!("{base}/builds/{name}.json"));
+    let build = stamp(build)?;
+    Some(stamp(UPSCALERS).map_or(build.clone(), |more| format!("{build} {more}")))
 }
 
 /// The newest launcher that a server hands out.
@@ -979,7 +1000,7 @@ pub mod tests {
             }
         });
         let agent = server::agent();
-        let stamps = [(); 3].map(|()| stamp(&agent, &base, "B"));
+        let stamps = [(); 3].map(|()| server::stamp(&agent, &format!("{base}/builds/B.json")));
         let written = "Mon, 28 Dec 2026 15:40:54 GMT";
         assert_eq!(stamps.each_ref().map(Option::as_deref), [Some("\"6b\""), Some(written), None]);
     }

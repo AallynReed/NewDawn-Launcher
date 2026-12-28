@@ -48,6 +48,8 @@ pub struct Settings {
     pub discord: bool,
     /// Whether the next build is downloaded ahead (`crate::ahead`).
     pub ahead: bool,
+    /// Whether the game gets the files for upscaling (`crate::files::upscalers`).
+    pub upscalers: bool,
     /// The servers that the player starred.
     pub favourites: Vec<Saved>,
     /// The servers played last, the newest first.
@@ -193,6 +195,7 @@ impl Default for Settings {
             keep: true,
             discord: false,
             ahead: true,
+            upscalers: false,
             network: None,
             bugs: Vec::new(),
             favourites: Vec::new(),

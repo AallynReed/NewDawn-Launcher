@@ -614,6 +614,20 @@ fn settings(app: &Launcher) -> Part<'_> {
         .font(look::font());
     let files = app.info.as_ref().is_some_and(|info| info.files.is_some());
     parts = parts.push(files.then(|| reach(ahead, true)));
+    let size = app.upscalers.map(look::size);
+    let label = match &size {
+        Some(size) => t!("view.get_the_upscaling_files_with_size", size),
+        None => t!("view.get_the_upscaling_files").to_owned(),
+    };
+    let upscalers = checkbox(app.settings.upscalers)
+        .label(label)
+        .on_toggle_maybe(app.may_upscale().then_some(Message::Upscalers))
+        .size(18)
+        .text_size(15)
+        .style(look::check)
+        .font(look::font());
+    let offered = files && (size.is_some() || app.settings.upscalers);
+    parts = parts.push(offered.then(|| reach(upscalers, true)));
     let pings = checkbox(!app.settings.no_ping)
         .label(t!("servers.show_the_ping"))
         .on_toggle(Message::Pings)

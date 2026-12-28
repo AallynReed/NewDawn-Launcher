@@ -132,6 +132,8 @@ pub enum Message {
     Discord(bool),
     /// Whether the next build is downloaded ahead.
     Ahead(bool),
+    /// Whether the game gets the files for upscaling.
+    Upscalers(bool),
     /// The download ahead with this progress ended.
     AheadEnded(Arc<Progress>, Result<(), String>),
     Arrange,
@@ -219,8 +221,10 @@ pub struct Lacks {
     pub bytes: u64,
     /// Nothing of the game is there yet.
     pub all: bool,
-    /// How many files of an earlier build were removed.
+    /// How many files were removed that the game has no use for any more.
     pub removed: usize,
+    /// What the files for upscaling take to download, when the server has them.
+    pub upscalers: Option<u64>,
 }
 
 pub enum Files {
@@ -299,6 +303,10 @@ pub struct Launcher {
     pub files: Files,
     pub progress: Arc<Progress>,
     pub ahead: Ahead,
+    /// What the files for upscaling take to download, when the server has them.
+    pub upscalers: Option<u64>,
+    /// The player just asked for them, so what is missing is fetched at once.
+    fetch_next: bool,
     pub name: String,
     /// The name in the form came from the launcher and is not to be read off the screen.
     pub name_hidden: bool,
@@ -425,6 +433,8 @@ impl Launcher {
             files: Files::Unknown,
             progress: Arc::default(),
             ahead: Ahead::default(),
+            upscalers: None,
+            fetch_next: false,
             name: settings.name.clone(),
             name_hidden: !settings.name.is_empty(),
             revealed: BTreeSet::new(),
@@ -758,6 +768,11 @@ impl Launcher {
         !self.busy() && !self.signing_in && !self.checking_mods && self.queue.is_empty()
     }
 
+    /// Whether the files for upscaling can come or go now.
+    pub fn may_upscale(&self) -> bool {
+        !self.updating && !self.asking && !self.plays_any() && self.may_check()
+    }
+
     fn refresh(&mut self) -> Task<Message> {
         if !self.may_refresh() {
             return Task::none();
@@ -861,21 +876,28 @@ impl Launcher {
         };
         let build = info.build.clone();
         let (free, default) = (self.games.is_empty(), self.settings.is_default(&self.own, &folder));
+        let wanted = self.settings.upscalers;
         self.progress = Arc::default();
         self.files = Files::Checking;
         let (agent, progress) = (self.agent.clone(), Arc::clone(&self.progress));
         work(move || {
+            let extra = files::upscalers(&agent, &base);
+            let known = extra.is_ok();
+            let extra = extra.ok().flatten().map_or_else(Vec::new, |list| list.files);
+            let cost = extra.iter().map(files::FileEntry::cost).sum();
             let look = |list: FileList| {
                 let lacking = files::missing(&list, &folder, every, &progress)?;
                 if default {
                     files::adopt(&folder);
                 }
-                let tidy = lacking.is_empty() && free;
+                // Files for upscaling that are wanted stay while the server cannot be asked.
+                let tidy = lacking.is_empty() && free && (known || !wanted);
                 let lacks = Lacks {
                     removed: if tidy { files::tidy(&list, &folder) } else { 0 },
                     files: lacking.len(),
                     bytes: ahead::left(&folder, &lacking),
                     all: lacking.len() == list.files.len(),
+                    upscalers: (!extra.is_empty()).then_some(cost),
                 };
                 Ok((Arc::new(list), lacks))
             };
@@ -883,7 +905,9 @@ impl Launcher {
             let stamp = files::stamp(&agent, &base, &build);
             let checked = match files::list(&agent, &base, &build) {
                 Ok(list) => {
-                    let checked = look(FileList { stamp, ..list });
+                    let mut list = FileList { stamp, ..list };
+                    list.files.extend(extra.iter().filter(|_| wanted).cloned());
+                    let checked = look(list);
                     if let Ok((list, _)) = &checked {
                         files::keep_list(&folder, list);
                     }
@@ -1576,6 +1600,7 @@ impl Launcher {
         (self.mods_of, self.assign) = (None, None);
         (self.then_play, self.then_arrange, self.bare) = (false, false, false);
         self.files = Files::Unknown;
+        self.upscalers = None;
         self.close_settings();
         self.server = server;
         self.ask_server()
@@ -1782,6 +1807,13 @@ impl Launcher {
                     self.drop_ahead();
                 }
             }
+            Message::Upscalers(on) if self.may_upscale() => {
+                self.settings.upscalers = on;
+                self.save();
+                self.fetch_next = on && matches!(self.files, Files::Ready);
+                return self.check(false);
+            }
+            Message::Upscalers(_) => {}
             Message::AheadEnded(progress, done) => match self.ahead.ended(&progress, done) {
                 Some(why) => self.say(&format!("The next build is not downloaded ahead. {why}")),
                 None if self.ahead.state == ahead::State::Done => {
@@ -2075,9 +2107,14 @@ impl Launcher {
                 return self.check(false);
             }
             Message::Checked(Ok((list, lacks))) if lacks.files == 0 => {
+                self.upscalers = lacks.upscalers;
+                self.fetch_next = false;
                 self.stamp.clone_from(&list.stamp);
                 if lacks.removed > 0 {
-                    self.say(&format!("{} files of an earlier build removed.", lacks.removed));
+                    self.say(&format!(
+                        "{} files that the game has no use for removed.",
+                        lacks.removed
+                    ));
                 }
                 self.files = Files::Ready;
                 if self.next_build().is_none() {
@@ -2087,10 +2124,15 @@ impl Launcher {
             Message::Checked(Ok((list, lacks))) => {
                 self.stamp.clone_from(&list.stamp);
                 self.say(&format!("{} files to download.", lacks.files));
-                self.files = Files::Lacking(list, lacks);
+                self.upscalers = lacks.upscalers;
+                self.files = Files::Lacking(Arc::clone(&list), lacks);
+                if std::mem::take(&mut self.fetch_next) && self.games.is_empty() {
+                    return self.fetch(list);
+                }
             }
             Message::Checked(Err(why)) => {
                 self.files = Files::Unknown;
+                self.fetch_next = false;
                 if why == files::STOPPED {
                     return Task::none();
                 }
@@ -3140,6 +3182,65 @@ pub mod tests {
         let _ = launcher.update(Message::Looked(server, why, Ok(None), None));
         assert!(launcher.trouble.is_some() && !launcher.refreshing);
         assert!(matches!(launcher.files, Files::Ready));
+    }
+
+    #[test]
+    fn upscaling_files_come_and_go() {
+        let own = tempfile::tempdir().unwrap();
+        let mut launcher = ready(own.path());
+        signed_in(&mut launcher, "anna");
+        files::write_made(&launcher.folder(), files::Made::Folder).unwrap();
+        let file = files::tests::entry("upscalers/fsr.dll", b"sharp");
+        let list = |build: &str, files| {
+            let list = FileList { build: build.into(), files, stamp: None };
+            (format!("builds/{build}.json"), serde_json::to_vec(&list).unwrap())
+        };
+        let game = files::tests::entry(play::EXE, b"");
+        let (base, _) = files::tests::pages(vec![
+            list("X", vec![game]),
+            list("upscalers", vec![file.clone()]),
+            (file.sha256.clone(), b"sharp".to_vec()),
+        ]);
+        launcher.info.as_mut().unwrap().files = Some(base);
+        let run = |launcher: &mut Launcher, task: Task<Message>| {
+            let mut tasks = vec![task];
+            while let Some(task) = tasks.pop() {
+                for message in iced_test::futures::futures::executor::block_on_stream(
+                    iced_test::runtime::task::into_stream(task).unwrap(),
+                ) {
+                    if let iced_test::runtime::Action::Output(message) = message {
+                        tasks.push(launcher.update(message));
+                    }
+                }
+            }
+        };
+        let dll = launcher.folder().join("upscalers").join("fsr.dll");
+        let task = launcher.check(false);
+        run(&mut launcher, task);
+        assert!(matches!(launcher.files, Files::Ready) && !dll.exists());
+        assert_eq!(launcher.upscalers, Some(5));
+
+        launcher.settings_open = true;
+        press(&mut launcher, "", "upscalers-off");
+        let task = launcher.update(Message::Upscalers(true));
+        run(&mut launcher, task);
+        assert_eq!(launcher.trouble.as_ref().map(|(_, why)| why.as_str()), None);
+        assert!(matches!(launcher.files, Files::Ready));
+        assert_eq!(std::fs::read(&dll).unwrap(), b"sharp");
+        assert!(Settings::load(own.path()).upscalers);
+        let server = launcher.settings.server.clone();
+        launcher.settings.server.clone_from(&launcher.server);
+        look_at(&mut launcher, "upscalers", "leave");
+        launcher.settings.server = server;
+
+        launcher.games.push(Game::running("anna"));
+        let _ = launcher.update(Message::Upscalers(false));
+        assert!(launcher.settings.upscalers, "a game uses them");
+        launcher.games.clear();
+        let task = launcher.update(Message::Upscalers(false));
+        run(&mut launcher, task);
+        assert!(!dll.exists() && !dll.parent().unwrap().exists());
+        assert!(launcher.folder().join(play::EXE).exists());
     }
 
     #[test]
