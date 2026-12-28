@@ -35,6 +35,7 @@ mod servers;
 mod settings;
 mod share;
 mod shots;
+mod switches;
 mod uninstall;
 mod update;
 mod view;

@@ -2420,6 +2420,7 @@ impl Launcher {
             let count = info.banned_mods.ignored;
             self.say(&format!("{count} of the server's rules about mods cannot be read."));
         }
+        crate::switches::plays_own_client(info.client.is_some());
         self.info = Some(info);
         let (server, name) = (self.server.clone().unwrap_or_default(), self.settings.name.clone());
         if kept::adopt(&server, &name) {

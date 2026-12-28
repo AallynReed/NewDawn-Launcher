@@ -19,6 +19,7 @@ use crate::app::{self, work};
 use crate::profiles::{self, Profile};
 use crate::rules::{self, Broken, Rule};
 use crate::share::{self, Share};
+use crate::switches::Switches;
 use crate::{assign, files, look};
 
 const ANSWER_WITHIN: Duration = Duration::from_secs(400);
@@ -93,6 +94,8 @@ pub struct Mine {
     pub changed: Option<SystemTime>,
     pub clashes: Vec<String>,
     pub picture: Option<Handle>,
+    /// What the game's settings call it when it is off.
+    pub switch: String,
 }
 
 /// A newer version of a mod in the game folder: the mod's name on the hub, when it is from there.
@@ -479,9 +482,8 @@ impl Mods {
                 if !on && self.broken.contains_key(&path) {
                     return Task::none();
                 }
-                return self.change(path.clone(), move |folder| {
-                    quiet(&call("toggle_mod", vec![json!(folder), json!(path)]))
-                });
+                return self
+                    .change(path.clone(), move |folder| turn(folder, &[path], !on).map(|()| None));
             }
             Message::All(on) => {
                 let paths = self.to_turn(on);
@@ -728,21 +730,35 @@ pub fn mine(folder: &Path) -> Result<Vec<Mine>, String> {
     let list = btt_core::paths::get_cache_root().join("installed_mods.json");
     let read = std::fs::read(list).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok());
     let list: Value = read.ok_or(t!("mods.the_list_of_mods_cannot_be"))?;
+    let off = Switches::now().off();
+    let is_on = |entry: &Value| match &off {
+        Some(off) => {
+            let file_is_on = entry["status"] == "enabled" || entry["disabled_by_trove"] == true;
+            file_is_on && !off.contains(&switch(entry))
+        }
+        None => entry["status"] == "enabled",
+    };
+    let on: HashSet<String> = items(&list["mods"])
+        .iter()
+        .filter(|one| is_on(one))
+        .map(|one| text(&one["name"]))
+        .collect();
     let mut mine: Vec<Mine> = items(&list["mods"])
         .iter()
         .map(|entry| Mine {
             path: text(&entry["path"]),
             name: text(&entry["name"]),
             author: text(&entry["author"]),
-            on: entry["status"] == "enabled",
+            on: is_on(entry),
+            switch: switch(entry),
             workshop: entry["workshop"] == true,
             locked: entry["locked"] == true,
             categories: categories(Path::new(&text(&entry["path"]))),
             changed: fs::metadata(text(&entry["path"])).and_then(|about| about.modified()).ok(),
             clashes: items(&entry["conflicts_with"])
                 .iter()
-                .filter(|other| other["enabled"] == true)
                 .map(|other| text(&other["name"]))
+                .filter(|other| on.contains(other))
                 .collect(),
             picture: entry["image"]
                 .as_str()
@@ -752,6 +768,12 @@ pub fn mine(folder: &Path) -> Result<Vec<Mine>, String> {
         .collect();
     mine.sort_by_key(|entry| entry.name.to_lowercase());
     Ok(mine)
+}
+
+/// What the game's settings call a mod that is off.
+fn switch(entry: &Value) -> String {
+    let (name, author) = (text(&entry["name"]), text(&entry["author"]));
+    btt_core::game::trove_cfg::mod_key(&name, &author, entry["workshop"] == true)
 }
 
 /// The categories that a mod file names itself; none for a `.zip`, which has no place for them.
@@ -807,8 +829,18 @@ pub fn turn(folder: &Path, paths: &[String], on: bool) -> Result<(), String> {
     if paths.is_empty() {
         return Ok(());
     }
+    let switches = Switches::now();
+    let before = if switches.is_own() { mine(folder)? } else { Vec::new() };
     let answer = call("set_mods_enabled", vec![json!(folder), json!(paths), json!(on)]);
     told(&answer)?;
+    let mut asked = before.into_iter().filter(|one| paths.contains(&one.path));
+    if on {
+        switches.set(&asked.map(|one| one.switch).collect::<Vec<_>>(), &[]);
+    } else {
+        // The other files get another name instead.
+        let steam = asked.by_ref().filter(|one| one.workshop);
+        switches.set(&[], &steam.map(|one| one.switch).collect::<Vec<_>>());
+    }
     turned(&answer, on)
 }
 
@@ -996,6 +1028,15 @@ fn pack(folder: &Path, id: &str, variant: &str) -> Result<Option<String>, String
     let args = vec![json!(folder), json!(handle), json!(slug), json!(variant)];
     let answer = call("install_modpack", args);
     told(&answer)?;
+    let switches = Switches::now();
+    if switches.is_own() {
+        let named = |path: &str| assign::name(Path::new(path));
+        let files: Vec<_> =
+            items(&answer["files"]).iter().filter_map(|file| named(&text(file))).collect();
+        let is_new = |one: &Mine| named(&one.path).is_some_and(|name| files.contains(&name));
+        let new = mine(folder)?.into_iter().filter(is_new);
+        switches.set(&new.map(|one| one.switch).collect::<Vec<_>>(), &[]);
+    }
     Ok(Some(pack_said(&answer)))
 }
 
@@ -1183,6 +1224,7 @@ pub mod tests {
     /// A mod of the game folder as the tab has it.
     pub fn one(name: &str, author: &str, categories: &[&str]) -> Mine {
         Mine {
+            switch: String::new(),
             path: format!("{name}.tmod"),
             name: name.into(),
             author: author.into(),
@@ -1310,6 +1352,26 @@ pub mod tests {
             json!({ "failed": [{ "path": "C:/mods/Hat.tmod.disabled", "error": "Why." }] });
         assert_eq!(turned(&answer, true), Err("Hat.tmod could not be turned on: Why.".into()));
         assert_eq!(turned(&json!({ "failed": [] }), false), Ok(()));
+    }
+
+    /// Needs `APPDATA` set to a throwaway folder, with a game folder `game` in it that has mods.
+    #[test]
+    #[ignore]
+    fn mods_turned_off_in_the_own_client_are_turned_on() {
+        let data = PathBuf::from(std::env::var_os("APPDATA").unwrap());
+        let (folder, file) = (data.join("game"), data.join("NewDawn/NewDawn.cfg"));
+        fs::create_dir_all(data.join("NewDawn")).unwrap();
+        fs::write(&file, "[Mods]\r\nDisabledMods =\r\n").unwrap();
+        crate::switches::plays_own_client(true);
+        let one = mine(&folder).unwrap().into_iter().find(|one| one.on).unwrap();
+        let is_on = || mine(&folder).unwrap().iter().any(|now| now.name == one.name && now.on);
+        fs::write(&file, format!("[Mods]\r\nDisabledMods = {}\r\n", one.switch)).unwrap();
+        assert!(!is_on());
+        let paths = [one.path.clone()];
+        turn(&folder, &paths, true).unwrap();
+        assert!(is_on() && !fs::read_to_string(&file).unwrap().contains(&one.switch));
+        turn(&folder, &paths, false).unwrap();
+        assert!(!is_on() && !Path::new(&one.path).exists());
     }
 
     /// Goes to the real sites, with `APPDATA` and `TRV_PICTURES` set to throwaway folders.
