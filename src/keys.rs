@@ -335,6 +335,8 @@ impl<T> Operation<T> for ScrollBy {
 
 #[cfg(test)]
 pub mod tests {
+    use std::time::{Duration, Instant};
+
     use iced::Pixels;
     use iced::advanced::clipboard;
     use iced::futures::executor::block_on;
@@ -464,6 +466,59 @@ pub mod tests {
             self.ui.draw(&mut self.renderer, theme, &style, cursor);
             let size = Size::new(self.size.width as u32, self.size.height as u32);
             self.renderer.screenshot(size, 1.0, ink.background_color)
+        }
+
+        /// Draws the window as it does on the screen, each time only what is new, in `shape` pixels
+        /// for each of its own. Returns how long one of `times` frames took, in how many parts, and
+        /// how many pixels are other than when all is drawn at once.
+        pub fn frames(
+            &mut self,
+            theme: &Theme,
+            shape: f32,
+            times: u32,
+        ) -> (Duration, usize, usize) {
+            use iced::advanced::graphics::{Viewport, damage};
+            use iced_tiny_skia::Layer;
+            let size = self.size * shape;
+            let size = Size::new(size.width as u32, size.height as u32);
+            let view = Viewport::with_physical_size(size, shape);
+            let mut pixels = tiny_skia::Pixmap::new(size.width, size.height).unwrap();
+            let mut mask = tiny_skia::Mask::new(size.width, size.height).unwrap();
+            let base = iced::theme::Base::base(theme);
+            let style = renderer::Style { text_color: base.text_color };
+            let mut last: Option<Vec<Layer>> = None;
+            let (mut took, mut parts) = (Duration::ZERO, 0);
+            for _ in 0..=times {
+                std::thread::sleep(Duration::from_millis(80));
+                let now = Event::Window(iced::window::Event::RedrawRequested(Instant::now()));
+                let (cursor, messages) = (mouse::Cursor::Unavailable, &mut self.messages);
+                self.ui.update(&[now], cursor, &mut self.renderer, &mut clipboard::Null, messages);
+                self.ui.draw(&mut self.renderer, theme, &style, cursor);
+                let layers = self.renderer.layers().to_vec();
+                let whole = Rectangle::with_size(self.size);
+                let new = last.as_ref().map_or(vec![whole], |last| {
+                    let new = damage::diff(last, &layers, |own| vec![own.bounds], Layer::damage);
+                    damage::group(new, whole)
+                });
+                let since = Instant::now();
+                self.renderer.draw(
+                    &mut pixels.as_mut(),
+                    &mut mask,
+                    &view,
+                    &new,
+                    base.background_color,
+                );
+                if last.is_some() {
+                    (took, parts) = (took + since.elapsed(), parts + new.len());
+                }
+                last = Some(layers);
+            }
+            let mut whole = tiny_skia::Pixmap::new(size.width, size.height).unwrap();
+            let all = [Rectangle::with_size(self.size)];
+            let ground = base.background_color;
+            self.renderer.draw(&mut whole.as_mut(), &mut mask, &view, &all, ground);
+            let stray = pixels.pixels().iter().zip(whole.pixels()).filter(|(a, b)| a != b).count();
+            (took / times, parts / times as usize, stray)
         }
 
         /// Whether the last picture asked for another one after it.

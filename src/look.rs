@@ -10,6 +10,7 @@ use iced::widget::{
 };
 use iced::{Background, Border, Color, Font, Shadow, Theme, theme::Palette};
 
+use crate::banner::Banner;
 use crate::texts;
 
 pub const fn hex(rgb: u32) -> Color {
@@ -367,6 +368,11 @@ pub fn picture(bytes: &[u8]) -> Option<iced::widget::image::Handle> {
     shrunk(bytes, 1920, 1080)
 }
 
+/// The same for the banner over the Play tab.
+pub fn banner(bytes: &[u8]) -> Option<Banner> {
+    pixels(bytes, 1920, 1080).map(|pixels| Banner::new(&pixels))
+}
+
 /// A picture for a list.
 pub fn small_picture(bytes: &[u8]) -> Option<iced::widget::image::Handle> {
     shrunk(bytes, 192, 108)
@@ -385,6 +391,12 @@ pub fn short(words: &str, most: usize) -> String {
 }
 
 fn shrunk(bytes: &[u8], wide: u32, high: u32) -> Option<iced::widget::image::Handle> {
+    let pixels = pixels(bytes, wide, high)?;
+    let (width, height) = pixels.dimensions();
+    Some(iced::widget::image::Handle::from_rgba(width, height, pixels.into_raw()))
+}
+
+fn pixels(bytes: &[u8], wide: u32, high: u32) -> Option<image::RgbaImage> {
     let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes));
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(8192);
@@ -394,15 +406,13 @@ fn shrunk(bytes: &[u8], wide: u32, high: u32) -> Option<iced::widget::image::Han
     let picture = reader.with_guessed_format().ok()?.decode().ok()?;
     let large = picture.width() > wide || picture.height() > high;
     let picture = if large { picture.thumbnail(wide, high) } else { picture };
-    let pixels = picture.to_rgba8();
-    let (width, height) = pixels.dimensions();
-    Some(iced::widget::image::Handle::from_rgba(width, height, pixels.into_raw()))
+    Some(picture.to_rgba8())
 }
 
 /// The launcher's own banner, for New Dawn itself while it has no other.
-pub fn own_banner() -> Option<iced::widget::image::Handle> {
-    static BANNER: LazyLock<Option<iced::widget::image::Handle>> =
-        LazyLock::new(|| picture(include_bytes!("../assets/banner.png")));
+pub fn own_banner() -> Option<Banner> {
+    static BANNER: LazyLock<Option<Banner>> =
+        LazyLock::new(|| banner(include_bytes!("../assets/banner.png")));
     BANNER.clone()
 }
 

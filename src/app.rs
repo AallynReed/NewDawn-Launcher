@@ -10,7 +10,6 @@ use std::time::{Duration, Instant};
 
 use iced::futures::channel::{mpsc, oneshot};
 use iced::keyboard::{self, Key, key::Named};
-use iced::widget::image::Handle;
 use iced::widget::operation::{self, AbsoluteOffset};
 use iced::{Point, Size, Subscription, Task, Theme, window};
 use ureq::Agent;
@@ -19,6 +18,7 @@ use zeroize::{Zeroize, Zeroizing};
 use crate::account;
 use crate::ahead::{self, Ahead};
 use crate::assign::{self, Assign, Whose};
+use crate::banner::Banner;
 use crate::discord::{self, Discord};
 use crate::files::{self, FileList, Progress};
 use crate::log::{self, Log};
@@ -198,7 +198,7 @@ pub enum Message {
     UpdateLauncher,
     LauncherUpdated(Result<Option<PathBuf>, String>),
     Updated(Box<ServerInfo>, Result<Option<PathBuf>, String>),
-    Banners(String, Vec<Handle>),
+    Banners(String, Vec<Banner>),
     NextBanner,
     Checked(Result<(Arc<FileList>, Lacks), String>),
     Fetched(Result<(), String>),
@@ -299,7 +299,7 @@ pub struct Launcher {
     /// The stamp of the file list that the game was checked against last.
     stamp: Option<String>,
     /// The banner's pictures, the one shown first.
-    pub banners: VecDeque<Handle>,
+    pub banners: VecDeque<Banner>,
     pub files: Files,
     pub progress: Arc<Progress>,
     pub ahead: Ahead,
@@ -844,7 +844,7 @@ impl Launcher {
             let pictures = server::pictures(&agent, &url);
             Message::Banners(
                 server,
-                pictures.iter().filter_map(|bytes| look::picture(bytes)).collect(),
+                pictures.iter().filter_map(|bytes| look::banner(bytes)).collect(),
             )
         })
     }
@@ -2728,6 +2728,32 @@ pub mod tests {
     }
 
     #[test]
+    #[ignore = "a measurement, not a check"]
+    fn a_large_play_tab_is_quick() {
+        let own = tempfile::tempdir().unwrap();
+        let mut launcher = ready(own.path());
+        signed_in(&mut launcher, "anna");
+        launcher.season = Some(&seasons::ALL[0]);
+        launcher.still = false;
+        assert!(launcher.moves());
+        let theme = launcher.theme.clone();
+        for name in ["New Dawn", "Another"] {
+            launcher.info.as_mut().unwrap().name = name.into();
+            for (wide, high, shape) in [
+                (960.0, 640.0, 1.0),
+                (1920.0, 1040.0, 1.0),
+                (2560.0, 1400.0, 1.0),
+                (2560.0, 1400.0, 1.5),
+            ] {
+                let size = Size::new(wide, high);
+                let mut window = keys::tests::Window::new(view::view(&launcher), size);
+                let (took, parts, _) = window.frames(&theme, shape, 20);
+                println!("{name}, {wide} by {high} at {shape}: {took:?} in {parts} parts");
+            }
+        }
+    }
+
+    #[test]
     fn the_play_tab_fits_every_window() {
         let own = tempfile::tempdir().unwrap();
         let mut launcher = ready(own.path());
@@ -3556,7 +3582,7 @@ pub mod tests {
         launcher.games.push(Game::running("anna"));
         launcher.remember();
         press(&mut launcher, "", "servers-second");
-        let late = Message::Banners(first.clone(), vec![Handle::from_rgba(1, 1, vec![0; 4])]);
+        let late = Message::Banners(first.clone(), vec![Banner::new(&image::RgbaImage::new(1, 1))]);
         let _ = launcher.update(late);
         assert!(launcher.banners.is_empty(), "the other server's banner");
 

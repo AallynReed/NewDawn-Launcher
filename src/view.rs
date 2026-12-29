@@ -4,10 +4,10 @@ use std::sync::atomic::Ordering;
 
 use iced::widget::text::Wrapping;
 use iced::widget::{
-    Column, button, center, checkbox, column, container, image, mouse_area, opaque, progress_bar,
-    row, scrollable, space, stack, text_input, tooltip,
+    Column, button, center, checkbox, column, container, mouse_area, opaque, progress_bar, row,
+    scrollable, space, stack, text_input, tooltip,
 };
-use iced::{Alignment, Color, ContentFit, Element, Length, mouse};
+use iced::{Alignment, Color, Element, Length, mouse};
 
 use crate::ahead;
 use crate::app::{Files, Launcher, Message, Move, Place};
@@ -90,10 +90,6 @@ fn banner(app: &Launcher) -> Part<'_> {
     let own = || ours.then(look::own_banner).flatten();
     let board: Part = match app.banners.front().cloned().or_else(own) {
         Some(picture) => {
-            let picture = image(picture)
-                .content_fit(ContentFit::Cover)
-                .width(Length::Fill)
-                .height(Length::Fill);
             let scene = app.season.map(|season| scene(season, false, app.light, app.moves()));
             stack![picture].push(scene).into()
         }

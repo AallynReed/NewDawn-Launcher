@@ -9,6 +9,7 @@ mod ahead;
 mod apart;
 mod app;
 mod assign;
+mod banner;
 mod bug;
 mod discord;
 mod files;

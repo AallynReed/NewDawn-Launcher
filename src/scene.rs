@@ -11,6 +11,8 @@ use crate::look::mix;
 use crate::seasons::{Falls, Season};
 
 const FRAME: Duration = Duration::from_millis(80);
+/// The pixels from which on a scene takes half as many steps, as each one costs more.
+const LARGE: f32 = 2_000_000.0;
 const PIECES: u32 = 64;
 /// The width of a block of land.
 const BLOCK: f32 = 40.0;
@@ -38,6 +40,8 @@ struct State {
     /// How long it has moved, in seconds, and when that was last counted.
     moved: f32,
     last: Option<Instant>,
+    /// Turns with each step.
+    odd: bool,
 }
 
 /// A number from 0 to 1 that is always the same for `n`.
@@ -83,7 +87,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Scene {
         &mut self,
         tree: &mut Tree,
         event: &Event,
-        _: Layout<'_>,
+        layout: Layout<'_>,
         _: mouse::Cursor,
         _: &Renderer,
         _: &mut dyn Clipboard,
@@ -96,12 +100,14 @@ impl<Message> Widget<Message, Theme, Renderer> for Scene {
             state.last = None;
             return;
         }
+        let frame = if layout.bounds().area() < LARGE { FRAME } else { 2 * FRAME };
         if let Some(last) = state.last {
             // After a pause it goes on from where it was.
-            state.moved += now.duration_since(last).min(2 * FRAME).as_secs_f32();
+            state.moved += now.duration_since(last).min(2 * frame).as_secs_f32();
         }
         state.last = Some(*now);
-        shell.request_redraw_at(*now + FRAME);
+        state.odd = !state.odd;
+        shell.request_redraw_at(*now + frame);
     }
 
     fn draw(
@@ -115,10 +121,18 @@ impl<Message> Widget<Message, Theme, Renderer> for Scene {
         _: &Rectangle,
     ) {
         let bounds = layout.bounds();
+        let state = tree.state.downcast_ref::<State>();
+        // The renderer draws all the land again for each part that is new. Where the layer is
+        // another one than before, all of it is one part, and not each piece its own.
+        let layer = if self.land && state.odd {
+            bounds.shrink(iced::Padding::ZERO.bottom(0.01))
+        } else {
+            bounds
+        };
         let block = |renderer: &mut Renderer, bounds, colour: Color| {
             renderer.fill_quad(renderer::Quad { bounds, ..renderer::Quad::default() }, colour);
         };
-        renderer.with_layer(bounds, |renderer| {
+        renderer.with_layer(layer, |renderer| {
             if self.land {
                 let dim = if self.light { 0.0 } else { 0.25 };
                 let night = |colour| mix(colour, Color::BLACK, dim);
@@ -142,7 +156,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Scene {
                 }
             }
             if let Some(falls) = &self.season.falls {
-                let moved = tree.state.downcast_ref::<State>().moved;
+                let moved = state.moved;
                 for n in 0..PIECES {
                     let colour = falls.colours[n as usize % falls.colours.len()];
                     let colour = Color { a: 0.75 + 0.25 * chance(n + 900), ..colour };
@@ -178,13 +192,15 @@ mod tests {
     #[test]
     #[ignore = "a measurement, not a check"]
     fn a_frame_costs_little() {
-        let mut window =
-            Window::<()>::new(scene(&ALL[0], true, false, true), Size::new(1000.0, 316.0));
+        use iced::widget::stack;
         let theme = look::theme(&look::DARK);
-        window.picture(&theme);
-        let since = Instant::now();
-        (0..50).for_each(|_| drop(window.picture(&theme)));
-        println!("{:?} for a frame that draws everything", since.elapsed() / 50);
+        for (wide, high) in [(1000.0, 316.0), (1920.0, 700.0), (2560.0, 1100.0)] {
+            for season in ALL.iter().filter(|season| season.falls.is_some()).take(1) {
+                let board = stack![look::own_banner().unwrap(), scene(season, false, false, true)];
+                let mut window = Window::<()>::new(board, Size::new(wide, high));
+                println!("{wide} by {high}: {:?}", window.frames(&theme, 1.0, 20));
+            }
+        }
     }
 
     #[test]
