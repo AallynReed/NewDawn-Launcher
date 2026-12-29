@@ -513,7 +513,7 @@ impl Settings {
 fn first_address(text: &str) -> Option<String> {
     let mut lines = text.trim_start_matches('\u{feff}').lines().map(str::trim);
     let line = lines.find(|line| !line.is_empty() && !line.starts_with('#'))?;
-    server::address(line).ok()
+    server::address(line).ok().map(|address| newest(&address).to_owned())
 }
 
 /// Whether `folder` may hold this launcher's game. Glyph's and Steam's own copies may not, nor any
@@ -614,6 +614,7 @@ mod tests {
         }
         assert!(moved.moved(own).is_none());
         assert_eq!((newest(old), newest(new)), (new, new));
+        assert_eq!(first_address(&format!("{old}/\r\n")).as_deref(), Some(new));
         assert_eq!(newest("https://other.example.org"), "https://other.example.org");
     }
 
