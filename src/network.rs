@@ -68,17 +68,17 @@ fn token(user: &str) -> Option<Zeroizing<String>> {
 pub fn adopt(settings: &mut Settings, own: &Path) {
     let before = (settings.networks.clone(), settings.accounts.len(), settings.network.clone());
     if let (Some(user), Some(site)) = (settings.network.clone(), site()) {
-        if let Some(token) = kept::load(site, MARK) {
-            if kept::save(site, &entry(&user), &token).is_err() {
-                return;
-            }
+        let old = kept::load(site, MARK);
+        if old.as_ref().is_some_and(|old| kept::save(site, &entry(&user), old).is_err()) {
+            return;
+        }
+        if old.is_some() || token(&user).is_some() {
             if !settings.networks.contains(&user) {
                 settings.networks.push(user.clone());
             }
             for one in settings.accounts.iter_mut().filter(|one| one.network) {
                 one.with.get_or_insert_with(|| user.clone());
             }
-            let _ = kept::forget(site, MARK);
         }
         settings.network = None;
     }
@@ -91,7 +91,12 @@ pub fn adopt(settings: &mut Settings, own: &Path) {
         stays
     });
     if before != (settings.networks.clone(), settings.accounts.len(), settings.network.clone()) {
-        let _ = settings.save(own);
+        // The old sign-in goes last, so that one that is not written down is found again.
+        if settings.save(own).is_ok()
+            && let Some(site) = site()
+        {
+            let _ = kept::forget(site, MARK);
+        }
     }
 }
 
