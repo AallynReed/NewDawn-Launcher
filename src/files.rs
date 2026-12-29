@@ -1,12 +1,12 @@
 //! The game files: which ones a folder lacks, and fetching them. A file reaches its place only
 //! once its SHA-256 is right.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use flate2::read::GzDecoder;
@@ -44,6 +44,19 @@ pub struct FileEntry {
     /// The bytes of its compressed copy, which stands beside it with [`PACKED`] in its name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub packed: Option<u64>,
+    /// The address to fetch it from before the server's own (`merged`).
+    #[serde(skip)]
+    pub from: Option<Arc<str>>,
+}
+
+#[derive(Deserialize)]
+struct Changes {
+    build: String,
+    originals: String,
+    of: String,
+    files: Vec<FileEntry>,
+    #[serde(default)]
+    without: Vec<String>,
 }
 
 pub const PACKED: &str = "packed";
@@ -70,6 +83,7 @@ pub struct Progress {
     pub file: Mutex<String>,
     /// Why a file was fetched whole though it has a compressed copy, as of the first such file.
     pub whole: Mutex<Option<String>>,
+    pub no_originals: AtomicBool,
 }
 
 impl Progress {
@@ -92,6 +106,49 @@ pub const STOPPED: &str = "Stopped.";
 
 /// The list of `build` from the server.
 pub fn list(agent: &Agent, base: &str, build: &str) -> Result<FileList, String> {
+    let changes = format!("{base}/builds/{build}.changes.json");
+    let Some(bytes) = server::found(agent, &changes, LIST_MAX)? else {
+        return whole(agent, base, build);
+    };
+    merged(agent, base, build, &bytes).or_else(|why| whole(agent, base, build).map_err(|_| why))
+}
+
+fn merged(agent: &Agent, base: &str, build: &str, bytes: &[u8]) -> Result<FileList, String> {
+    let unread = |_| t!("files.the_file_list_cannot_be_read").to_owned();
+    let changes: Changes = serde_json::from_slice(bytes).map_err(unread)?;
+    let own = FileList { build: changes.build, files: changes.files, stamp: None };
+    let own = checked(own, build)?;
+    let from = changes.originals.trim_end_matches('/');
+    let safe = from.starts_with("https://") || !base.starts_with("https://");
+    if !safe {
+        return Err(t!("files.the_file_list_cannot_be_read").into());
+    }
+    let there = whole(agent, from, build)?;
+    if mark(&there.files) != changes.of {
+        return Err(t!("files.the_file_list_is_for_another").into());
+    }
+    let ours = own.files.iter().map(|file| &file.path).chain(&changes.without);
+    let ours: HashSet<String> = ours.map(|path| path.to_lowercase()).collect();
+    let from: Arc<str> = from.into();
+    let mut files: Vec<FileEntry> = there.files;
+    files.retain(|file| !ours.contains(&file.path.to_lowercase()));
+    files.iter_mut().for_each(|file| file.from = Some(Arc::clone(&from)));
+    files.extend(own.files);
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(FileList { build: build.into(), files, stamp: None })
+}
+
+fn mark(files: &[FileEntry]) -> String {
+    let mut files: Vec<_> = files.iter().collect();
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    let mut hasher = Sha256::new();
+    for file in files {
+        hasher.update(format!("{} {} {}\n", file.sha256, file.size, file.path));
+    }
+    hex(&hasher.finalize())
+}
+
+fn whole(agent: &Agent, base: &str, build: &str) -> Result<FileList, String> {
     let bytes = server::get(agent, &format!("{base}/builds/{build}.json"), LIST_MAX)?;
     let list: FileList = serde_json::from_slice(&bytes)
         .map_err(|_| t!("files.the_file_list_cannot_be_read").to_owned())?;
@@ -119,8 +176,8 @@ pub fn upscalers(agent: &Agent, base: &str) -> Result<Option<FileList>, String> 
 /// What tells the list of `build` as it is now, and the one for upscaling, from the ones before
 /// them, when the host says so.
 pub fn stamp(agent: &Agent, base: &str, build: &str) -> Option<String> {
-    let stamp = |name| server::stamp(agent, &format!("{base}/builds/{name}.json"));
-    let build = stamp(build)?;
+    let stamp = |name: &str| server::stamp(agent, &format!("{base}/builds/{name}.json"));
+    let build = stamp(&format!("{build}.changes")).or_else(|| stamp(build))?;
     Some(stamp(UPSCALERS).map_or(build.clone(), |more| format!("{build} {more}")))
 }
 
@@ -205,8 +262,7 @@ pub fn tidy(list: &FileList, folder: &Path) -> usize {
     if is_foreign(folder) {
         return 0;
     }
-    let now: std::collections::HashSet<String> =
-        list.files.iter().map(|file| file.path.to_lowercase()).collect();
+    let now: HashSet<String> = list.files.iter().map(|file| file.path.to_lowercase()).collect();
     let mut kept = Fetched::new();
     let mut gone = 0;
     for (path, sha256) in fetched(folder) {
@@ -498,9 +554,27 @@ pub fn left(file: &FileEntry, part: &Path) -> u64 {
     if part.exists() { file.size } else { file.cost() }
 }
 
+pub fn download(
+    agent: &Agent,
+    base: &str,
+    file: &FileEntry,
+    part: &Path,
+    progress: &Progress,
+) -> Result<(), String> {
+    let from = file.from.as_deref().filter(|_| !progress.no_originals.load(Ordering::Relaxed));
+    let Some(from) = from else { return download_from(agent, base, file, part, progress) };
+    let Err(why) = download_from(agent, from, file, part, progress) else { return Ok(()) };
+    if progress.stopped() {
+        return Err(why);
+    }
+    download_from(agent, base, file, part, progress).map_err(|_| why)?;
+    progress.no_originals.store(true, Ordering::Relaxed);
+    Ok(())
+}
+
 /// Fetches `file` to `part`: its compressed copy when it has one, and else, or when that copy is
 /// missing or not right, the file itself.
-pub fn download(
+fn download_from(
     agent: &Agent,
     base: &str,
     file: &FileEntry,
@@ -794,13 +868,99 @@ pub mod tests {
     pub fn entry(path: &str, body: &[u8]) -> FileEntry {
         let sha256 = hex(&Sha256::digest(body));
         let size = body.len() as u64;
-        FileEntry { path: path.into(), size, sha256, changes: false, packed: None }
+        FileEntry { path: path.into(), size, sha256, changes: false, packed: None, from: None }
     }
 
     pub fn gzip(body: &[u8]) -> Vec<u8> {
         let mut packer = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
         packer.write_all(body).unwrap();
         packer.finish().unwrap()
+    }
+
+    /// What a server says of a build that has `files` of its own beside the ones at `originals`.
+    fn changes(originals: &str, there: &[FileEntry], files: &[FileEntry]) -> (String, Vec<u8>) {
+        let of = mark(there);
+        let without = ["GUARD.dll"];
+        let said = serde_json::json!({
+            "build": "B", "originals": originals, "of": of, "files": files, "without": without,
+        });
+        ("builds/B.changes.json".into(), said.to_string().into_bytes())
+    }
+
+    fn listed(files: &[FileEntry]) -> (String, Vec<u8>) {
+        let list = FileList { build: "B".into(), files: files.to_vec(), stamp: None };
+        ("builds/B.json".into(), serde_json::to_vec(&list).unwrap())
+    }
+
+    fn held(body: &[u8]) -> (String, Vec<u8>) {
+        (entry("", body).sha256, body.to_vec())
+    }
+
+    #[test]
+    fn originals_come_from_their_own_address() {
+        let there = [entry("a.txt", b"one"), entry("Client.exe", b"old"), entry("guard.dll", b"g")];
+        let own = [entry("client.exe", b"new"), entry("more/b.txt", b"two")];
+        let (originals, asked_there) = pages(vec![listed(&there), held(b"one")]);
+        let (base, asked) =
+            pages(vec![changes(&originals, &there, &own), held(b"new"), held(b"two")]);
+        let agent = server::agent();
+        let list = list(&agent, &base, "B").unwrap();
+        let paths: Vec<_> = list.files.iter().map(|file| file.path.as_str()).collect();
+        assert_eq!(paths, ["a.txt", "client.exe", "more/b.txt"]);
+
+        let dir = tempfile::tempdir().unwrap();
+        let every: Vec<_> = list.files.iter().collect();
+        fetch(&agent, &base, dir.path(), &every, &Progress::default()).unwrap();
+        for (path, body) in [("a.txt", "one"), ("client.exe", "new"), ("more/b.txt", "two")] {
+            assert_eq!(fs::read_to_string(dir.path().join(path)).unwrap(), body);
+        }
+        let one = entry("", b"one").sha256;
+        assert!(lock(&asked_there).contains(&one) && !lock(&asked).contains(&one));
+        assert_eq!(lock(&asked_there).len(), 2, "its list and one file");
+    }
+
+    #[test]
+    fn the_server_helps_out_when_the_originals_cannot_be_had() {
+        let there = [entry("a.txt", b"one"), entry("c.txt", b"three")];
+        let all = [there[0].clone(), there[1].clone(), entry("client.exe", b"new")];
+        let agent = server::agent();
+        // The address has the list, but not the files.
+        let (originals, asked) = pages(vec![listed(&there)]);
+        let said = || changes(&originals, &there, &all[2..]);
+        let (base, _) =
+            pages(vec![said(), listed(&all), held(b"one"), held(b"three"), held(b"new")]);
+        let list = list(&agent, &base, "B").unwrap();
+        assert!(list.files[0].from.is_some() && list.files[2].from.is_none());
+        let dir = tempfile::tempdir().unwrap();
+        let progress = Progress::default();
+        let every: Vec<_> = list.files.iter().collect();
+        fetch(&agent, &base, dir.path(), &every, &progress).unwrap();
+        assert!(progress.no_originals.load(Ordering::Relaxed));
+        assert!(missing(&list, dir.path(), true, &Progress::default()).unwrap().is_empty());
+        let before = lock(&asked).len();
+        let again = tempfile::tempdir().unwrap();
+        fetch(&agent, &base, again.path(), &every, &progress).unwrap();
+        assert_eq!(lock(&asked).len(), before, "it is not asked again");
+
+        // A server without the whole build says why the originals failed.
+        let (small, _) = pages(vec![said(), held(b"new")]);
+        let progress = Progress::default();
+        let why = fetch(&agent, &small, again.path(), &[&list.files[0]], &progress).unwrap_err();
+        assert!(why.contains("a.txt"), "{why}");
+    }
+
+    #[test]
+    fn other_originals_than_the_server_followed_are_refused() {
+        let there = [entry("a.txt", b"one")];
+        let (originals, _) = pages(vec![listed(&[entry("a.txt", b"another")])]);
+        let agent = server::agent();
+        let (base, _) = pages(vec![changes(&originals, &there, &[])]);
+        assert!(list(&agent, &base, "B").is_err());
+        let (base, _) = pages(vec![changes(&originals, &there, &[]), listed(&there)]);
+        assert_eq!(list(&agent, &base, "B").unwrap().files, there, "the server's own list");
+        // The same as trv-cdn's: a line for each file, by path.
+        let line = format!("{} 3 a.txt\n", there[0].sha256);
+        assert_eq!(mark(&there), entry("", line.as_bytes()).sha256);
     }
 
     /// Serves `pages` by the end of their path; the paths asked for.

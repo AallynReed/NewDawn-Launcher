@@ -239,9 +239,9 @@ mod tests {
         assert_eq!(progress.total.load(Ordering::Relaxed), 3 + long_file.cost());
         assert_eq!(progress.done.load(Ordering::Relaxed), 3 + long_file.cost());
         assert_eq!(fs::read(game.join("a")).unwrap(), b"one", "the game stays as it is");
-        assert_eq!(files::lock(&asked).len(), 3);
+        assert_eq!(files::lock(&asked).len(), 4, "two lists and two files");
         run(&agent, &job, &lock, &progress).unwrap();
-        assert_eq!(files::lock(&asked).len(), 4, "the list alone");
+        assert_eq!(files::lock(&asked).len(), 6, "the lists alone");
 
         // One that went bad meanwhile is fetched again.
         fs::write(next.join(entry("", b"two").sha256), b"tw0").unwrap();

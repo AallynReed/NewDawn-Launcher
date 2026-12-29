@@ -43,3 +43,7 @@ Written in Rust with [iced](https://iced.rs).
 ## Licence
 
 [AGPL-3.0-or-later](LICENSE). The fonts in `assets/fonts` are under the SIL Open Font License 1.1.
+
+## Note
+
+You have to add your own CDN provider for the game files.
