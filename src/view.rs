@@ -209,28 +209,54 @@ fn address(app: &Launcher) -> Part<'_> {
     .into()
 }
 
-/// The accounts, each with its own Play.
+/// A Network account that has not played on this server yet.
+fn new_network<'a>(app: &Launcher, user: &str, several: bool) -> Part<'a> {
+    let chosen = app.chosen_network() == Some(user);
+    let name = network::hidden(user);
+    let name: Part = match several {
+        true => tab(name, chosen, Message::PickNetwork(user.to_owned())),
+        false => strong(name, 16.0).into(),
+    };
+    let on_its_way = app.signing_in && app.resuming.is_none();
+    let on_its_way = on_its_way && app.entering.as_deref() == Some(user);
+    let now = on_its_way.then(|| words(t!("view.signing_in"), 14.0, look::INK_2));
+    let out = Message::Network(network::Message::SignOut(user.to_owned()));
+    let whole = row![container(name).width(Length::Fill).clip(true)]
+        .push(now)
+        .push(link(t!("view.sign_out"), out));
+    container(whole.spacing(10).align_y(Alignment::Center))
+        .padding([4, 14])
+        .style(look::card)
+        .into()
+}
+
+/// Everyone who is signed in. The main button plays the one that is picked.
 fn accounts(app: &Launcher) -> Part<'_> {
     let free = !app.signing_in && !app.account.is_ending();
     let ready = matches!(app.files, Files::Ready) && app.info.is_some() && free;
     let names = app.accounts();
-    let several = names.len() > 1;
+    let new = app.new_networks();
+    let together_too = names.len() > 1;
+    let several = names.len() + new.len() > 1;
+    let new = new.into_iter().map(|user| new_network(app, user, several)).collect::<Vec<_>>();
+    let chosen = app.chosen().filter(|_| app.chosen_network().is_none());
     let rows = names.into_iter().map(|name| {
         let plays = app.plays(name);
-        let label = match () {
-            () if plays => t!("view.playing"),
-            () if app.resuming.as_deref() == Some(name) && app.checking_mods => t!("view.checking"),
-            () if app.resuming.as_deref() == Some(name) => t!("view.signing_in"),
-            () => t!("view.play"),
+        let now = match () {
+            () if plays => Some(t!("view.playing")),
+            () if app.resuming.as_deref() != Some(name) => None,
+            () if app.checking_mods => Some(t!("view.checking")),
+            () => Some(t!("view.signing_in")),
         };
-        let play = (ready && !plays).then(|| Message::Play(name.to_owned()));
+        let now = now.map(|now| words(now, 14.0, look::INK_2));
         let revealed = app.revealed.contains(name);
         let login = revealed.then(|| words(name, 14.0, look::INK_2));
-        let names = row![strong(app.label(name), 16.0).wrapping(Wrapping::None)]
-            .push(login)
-            .spacing(10)
-            .align_y(Alignment::Center);
-        let pick = several.then(|| {
+        let label: Part = match several {
+            true => tab(app.label(name), chosen == Some(name), Message::Pick(name.to_owned())),
+            false => strong(app.label(name), 16.0).wrapping(Wrapping::None).into(),
+        };
+        let names = row![label].push(login).spacing(10).align_y(Alignment::Center);
+        let pick = together_too.then(|| {
             let press = |on| Message::Together(name.to_owned(), on);
             let tick = checkbox(app.is_together(name))
                 .on_toggle(press)
@@ -241,25 +267,30 @@ fn accounts(app: &Launcher) -> Part<'_> {
         let whole = row![]
             .push(pick)
             .push(container(names).width(Length::Fill).clip(true))
+            .push(now)
             .push(eye(!revealed, Message::Reveal(name.to_owned()), true))
-            .push(link(t!("view.sign_out"), Message::SignOut(name.to_owned())))
-            .push(container(plain(label, play)).align_right(Length::Fixed(104.0)));
+            .push(link(t!("view.sign_out"), Message::SignOut(name.to_owned())));
         container(whole.spacing(10).align_y(Alignment::Center))
             .padding([4, 14])
             .style(look::card)
             .into()
     });
-    let rows = Column::with_children(rows).spacing(6).padding(iced::Padding::ZERO.right(14));
+    let rows =
+        Column::with_children(rows.chain(new)).spacing(6).padding(iced::Padding::ZERO.right(14));
     let list = scrollable(rows).style(look::scroll).height(Length::Fill);
     let together = app.together().len();
-    let together = (several && together > 1).then(|| {
+    let together = (together_too && together > 1).then(|| {
         let press = ready.then_some(Message::PlayTogether);
         plain(t!("view.play_together", together), press)
     });
     let arrange = app.games.len() > 1;
     let arrange = arrange.then(|| link(t!("view.arrange_the_windows"), Message::Arrange));
-    // The launcher has one Network account.
-    let add = (!app.takes_network()).then(|| link(t!("view.add_an_account"), Message::AddAccount));
+    let add = match (app.takes_network(), app.knows_network()) {
+        (false, _) => Some(Message::AddAccount),
+        (true, true) => Some(Message::Network(network::Message::Open(network::Step::SignIn))),
+        (true, false) => None,
+    };
+    let add = add.map(|add| link(t!("view.add_an_account"), add));
     let foot = row![].push(add).push(arrange).push(together);
     column![list]
         .push(trouble(app, Place::SignIn))
@@ -417,6 +448,10 @@ fn files_state(app: &Launcher) -> (&'static str, bool, String) {
         }
         Files::Ready if app.offers_network() => {
             (t!("view.play"), app.knows_network(), t!("view.sign_in_to_play").into())
+        }
+        Files::Ready if app.chosen_network().is_some() => {
+            let name = app.chosen_network().map(network::hidden).unwrap_or_default();
+            (t!("view.play"), true, t!("view.ready_as", name))
         }
         Files::Ready if app.asks_name() => {
             (t!("view.play"), app.typed_both(), t!("view.sign_in_to_play").into())

@@ -150,6 +150,7 @@ impl Out<'_> {
             kept::forget(&account.server, &account.name)?;
             kept::forget(&account.server, "")?;
         }
+        crate::network::forget_all(settings);
         for server in settings.server.iter().chain(settings.added.iter().map(|one| &one.address)) {
             kept::forget(server, "")?;
         }

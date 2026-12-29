@@ -2,6 +2,7 @@
 //! making of accounts: there, and on a server that has its own. What is typed for a server goes to
 //! that server alone. A server gets a pass from the Network, never the sign-in itself.
 
+use std::path::Path;
 use std::time::Duration;
 
 use iced::widget::{
@@ -19,6 +20,7 @@ use crate::look::{self, strong, words};
 use crate::play::{self, Refused, SignedIn};
 use crate::server::ServerInfo;
 use crate::servers::NETWORK;
+use crate::settings::Settings;
 use crate::view::{Part, link, plain};
 use crate::{kept, settings, texts};
 
@@ -49,11 +51,57 @@ pub fn is_taken(info: &ServerInfo) -> bool {
 
 /// What the window about the Network account begins with.
 pub fn first(app: &Launcher) -> Step {
-    if app.settings.network.is_some() { Step::Account } else { Step::SignIn }
+    if app.settings.networks.is_empty() { Step::SignIn } else { Step::Account }
 }
 
-fn token() -> Option<Zeroizing<String>> {
-    kept::load(site()?, MARK)
+/// What the sign-in of `user` is kept as.
+fn entry(user: &str) -> String {
+    format!("{MARK} {user}")
+}
+
+fn token(user: &str) -> Option<Zeroizing<String>> {
+    kept::load(site()?, &entry(user))
+}
+
+/// Takes over the one sign-in of a launcher until 2026.12.11b, and drops the accounts that nobody
+/// signed in plays.
+pub fn adopt(settings: &mut Settings, own: &Path) {
+    let before = (settings.networks.clone(), settings.accounts.len(), settings.network.clone());
+    if let (Some(user), Some(site)) = (settings.network.clone(), site()) {
+        if let Some(token) = kept::load(site, MARK) {
+            if kept::save(site, &entry(&user), &token).is_err() {
+                return;
+            }
+            if !settings.networks.contains(&user) {
+                settings.networks.push(user.clone());
+            }
+            for one in settings.accounts.iter_mut().filter(|one| one.network) {
+                one.with.get_or_insert_with(|| user.clone());
+            }
+            let _ = kept::forget(site, MARK);
+        }
+        settings.network = None;
+    }
+    let users = settings.networks.clone();
+    settings.accounts.retain(|one| {
+        let stays = !one.network || one.with.as_ref().is_some_and(|user| users.contains(user));
+        if !stays {
+            let _ = kept::forget(&one.server, &one.name);
+        }
+        stays
+    });
+    if before != (settings.networks.clone(), settings.accounts.len(), settings.network.clone()) {
+        let _ = settings.save(own);
+    }
+}
+
+/// Forgets every sign-in to the Network.
+pub fn forget_all(settings: &Settings) {
+    let Some(site) = site() else { return };
+    let _ = kept::forget(site, MARK);
+    for user in &settings.networks {
+        let _ = kept::forget(site, &entry(user));
+    }
 }
 
 pub fn is_marked(server: &str, name: &str) -> bool {
@@ -156,10 +204,8 @@ pub enum Message {
     Use(String),
     /// The answer to the question with this number.
     Answered(u64, Result<Reply, Trouble>),
-    /// Plays on the open server with the Network account.
-    Enter,
     Entered(String, Result<Box<SignedIn>, Entry>),
-    SignOut,
+    SignOut(String),
     Site,
 }
 
@@ -267,12 +313,16 @@ fn signed(said: &Value) -> Result<Reply, Trouble> {
 }
 
 /// A pass for the server that is open, by the address that the launcher speaks to.
-fn pass(agent: &Agent, info: &ServerInfo) -> Result<Zeroizing<String>, Trouble> {
+fn pass(
+    agent: &Agent,
+    info: &ServerInfo,
+    user: Option<&str>,
+) -> Result<Zeroizing<String>, Trouble> {
     if !is_taken(info) {
         return Err(Trouble::plain(t!("network.not_taken")));
     }
     let ended = || Trouble { over: true, ..Trouble::plain(t!("network.signed_out")) };
-    let token = token().ok_or_else(ended)?;
+    let token = user.and_then(token).ok_or_else(ended)?;
     let body = json!({ "address": info.login.trim_end_matches('/') });
     let said = post(agent, "/v1/passes", Some(&token), &body)?;
     word(&said, "pass").map(Zeroizing::new)
@@ -282,15 +332,16 @@ fn pass(agent: &Agent, info: &ServerInfo) -> Result<Zeroizing<String>, Trouble> 
 pub fn proof(
     agent: &Agent,
     info: &ServerInfo,
+    user: Option<&str>,
 ) -> Result<(Zeroizing<String>, Zeroizing<String>), String> {
-    let pass = pass(agent, info).map_err(|trouble| trouble.why)?;
+    let pass = pass(agent, info, user).map_err(|trouble| trouble.why)?;
     let password = Zeroizing::new(format!("{PASS}{}", *pass));
     Ok((pass, password))
 }
 
 /// Signs in to the server with the Network account.
-pub fn enter(agent: &Agent, info: &ServerInfo) -> Result<SignedIn, Entry> {
-    let pass = pass(agent, info).map_err(|trouble| match trouble.over {
+pub fn enter(agent: &Agent, info: &ServerInfo, user: &str) -> Result<SignedIn, Entry> {
+    let pass = pass(agent, info, Some(user)).map_err(|trouble| match trouble.over {
         true => Entry::SignedOut(trouble),
         false => Entry::Refused(Refused::Failed(trouble.why)),
     })?;
@@ -587,10 +638,6 @@ impl Launcher {
                 }
             }
             Message::Answered(..) => Task::none(),
-            Message::Enter => {
-                self.then_play = true;
-                self.enter_network()
-            }
             Message::Entered(server, answer) => {
                 self.signing_in = false;
                 let of = self.resuming.take();
@@ -612,8 +659,9 @@ impl Launcher {
                     Ok(signed) => self.sign_in_answered(Ok(signed)),
                     Err(Entry::Refused(refused)) => self.sign_in_answered(Err(refused)),
                     Err(Entry::SignedOut(trouble)) => {
-                        self.settings.network = None;
-                        self.save();
+                        if let Some(user) = self.entering.take() {
+                            let _ = self.drop_network(&user);
+                        }
                         let task = self.network_page(Message::Open(Step::SignIn));
                         self.network.trouble = Some(Trouble { over: false, ..trouble });
                         task
@@ -625,18 +673,19 @@ impl Launcher {
                     }
                 }
             }
-            Message::SignOut => {
-                if let Some(token) = token() {
+            Message::SignOut(user) => {
+                if let Some(token) = token(&user) {
                     let agent = self.agent.clone();
                     std::thread::spawn(move || {
                         let _ = post(&agent, "/v1/account/signout", Some(&token), &json!({}));
                     });
                 }
-                let gone = site().map_or(Ok(()), |site| kept::forget(site, MARK));
-                self.drop_marked();
-                self.settings.network = None;
-                self.save();
-                let task = self.network.go(Step::SignIn);
+                let gone = self.drop_network(&user);
+                if self.network.step.is_none() {
+                    return gone
+                        .map_or_else(|why| self.fail(app::Place::SignIn, why), |()| Task::none());
+                }
+                let task = self.network.go(first(self));
                 self.network.trouble = gone.err().map(Trouble::plain);
                 task
             }
@@ -649,16 +698,31 @@ impl Launcher {
         }
     }
 
-    /// Forgets the accounts on every server that were played with the Network account.
-    fn drop_marked(&mut self) {
+    /// Forgets the sign-in of the Network account `user` and the accounts that it plays.
+    fn drop_network(&mut self, user: &str) -> Result<(), String> {
         let all = self.settings.accounts.clone();
-        for account in all.iter().filter(|one| is_marked(&one.server, &one.name)) {
+        for account in all.iter().filter(|one| one.with.as_deref() == Some(user)) {
             let _ = kept::forget(&account.server, &account.name);
             self.settings.drop_account(&account.server, &account.name);
         }
+        self.settings.networks.retain(|one| one != user);
+        self.save();
+        site().map_or(Ok(()), |site| kept::forget(site, &entry(user)))
     }
 
-    pub fn enter_network(&mut self) -> Task<app::Message> {
+    /// Notes that `user` plays `name` on `server`, and nobody else there.
+    pub fn plays_now(&mut self, server: &str, name: &str, user: Option<&str>) {
+        self.settings.set_with(server, name, user);
+        let all = self.settings.accounts.clone();
+        for one in all.iter().filter(|one| one.server == server && one.name != name) {
+            if user.is_some() && one.with.as_deref() == user {
+                self.forget(&one.name);
+            }
+        }
+    }
+
+    /// Goes in to the server as the Network account `user`, or asks for one.
+    pub fn enter_network(&mut self, user: Option<String>) -> Task<app::Message> {
         let (Some(server), Some(info)) = (self.server.clone(), self.info.clone()) else {
             return Task::none();
         };
@@ -669,12 +733,13 @@ impl Launcher {
             self.then_play = false;
             return self.fail(app::Place::SignIn, t!("network.another_one").into());
         }
-        if self.settings.network.is_none() {
+        let Some(user) = user else {
             return self.network_page(Message::Open(Step::SignIn));
-        }
+        };
+        self.entering = Some(user.clone());
         (self.signing_in, self.trouble) = (true, None);
         let agent = self.agent.clone();
-        work(move || send(Message::Entered(server, enter(&agent, &info).map(Box::new))))
+        work(move || send(Message::Entered(server, enter(&agent, &info, &user).map(Box::new))))
     }
 
     fn network_goes_on(&mut self, reply: Reply) -> Task<app::Message> {
@@ -685,17 +750,20 @@ impl Launcher {
                 task
             }
             Reply::SignedIn(token, username) => {
-                let saved = site().map_or(Ok(()), |site| kept::save(site, MARK, &token));
+                let saved =
+                    site().map_or(Ok(()), |site| kept::save(site, &entry(&username), &token));
                 if let Err(why) = saved {
                     self.network.trouble = Some(Trouble::plain(why));
                     return Task::none();
                 }
-                self.settings.network = Some(username);
+                if !self.settings.networks.contains(&username) {
+                    self.settings.networks.push(username.clone());
+                }
                 self.save();
-                let goes_on = self.then_play || (self.asks_name() && !self.servers.open);
+                let goes_on = self.then_play || !self.servers.open;
                 if self.knows_network() && goes_on {
                     self.network.close();
-                    return self.enter_network();
+                    return self.enter_network(Some(username));
                 }
                 self.network.go(Step::Account)
             }
@@ -743,7 +811,6 @@ impl Launcher {
 
 /// The sign-in of a server that takes Network accounts. It takes no others.
 pub fn offer(app: &Launcher) -> Part<'_> {
-    let free = !app.signing_in;
     let info = app.info.as_ref();
     let name = info.map_or("New Dawn", |info| &info.name);
     let title = strong(t!("network.play_on", name = look::short(name, 40)), 18.0);
@@ -752,19 +819,15 @@ pub fn offer(app: &Launcher) -> Part<'_> {
             .spacing(12)
             .into();
     }
-    let is_in = app.settings.network.is_some();
-    let main = match is_in {
-        _ if app.signing_in => plain(t!("view.signing_in"), None),
-        true => plain(t!("network.play_with_it"), free.then(|| send(Message::Enter))),
-        false => {
-            plain(t!("network.sign_in_with_it"), free.then(|| send(Message::Open(Step::SignIn))))
-        }
+    let main = match app.signing_in {
+        true => plain(t!("view.signing_in"), None),
+        false => plain(t!("network.sign_in_with_it"), Some(send(Message::Open(Step::SignIn)))),
     };
-    let make = (!is_in).then(|| link(t!("network.create_one"), send(Message::Open(Step::Join))));
+    let make = link(t!("network.create_one"), send(Message::Open(Step::Join)));
     column![
         title,
         words(t!("network.one_account_for_many"), 14.0, look::INK_2),
-        row![main].push(make).spacing(18).align_y(Alignment::Center),
+        row![main, make].spacing(18).align_y(Alignment::Center),
     ]
     .spacing(12)
     .into()
@@ -873,9 +936,7 @@ pub fn view(app: &Launcher, step: Step) -> Part<'_> {
             t!("network.use_this_account"),
         ),
         Step::Account => {
-            let name = app.settings.network.as_deref();
-            let name = name.map(|name| t!("network.signed_in_as", name = hidden(name)));
-            (t!("network.title").to_owned(), name.unwrap_or_default(), "")
+            (t!("network.title").to_owned(), t!("network.one_account_for_many").to_owned(), "")
         }
     };
     let trouble = page.trouble.as_ref().filter(|trouble| trouble.field.is_none());
@@ -896,6 +957,13 @@ pub fn view(app: &Launcher, step: Step) -> Part<'_> {
         });
         let other = link(t!("network.i_have_one_here"), send(Message::Open(Step::Own)));
         form = form.extend(own).push(other);
+    }
+    if step == Step::Account {
+        form = form.extend(app.settings.networks.iter().map(|user| {
+            let name = container(strong(hidden(user), 16.0)).width(Length::Fill).clip(true);
+            let out = link(t!("view.sign_out"), send(Message::SignOut(user.clone())));
+            row![name, out].spacing(10).align_y(Alignment::Center).into()
+        }));
     }
     form = form.extend(fields.into_iter().map(|one| field(page, step, one)));
     let tick = shows.then(|| {
@@ -926,9 +994,9 @@ pub fn view(app: &Launcher, step: Step) -> Part<'_> {
         Step::ForgotCode => foot.push(to(t!("view.back"), Step::Forgot)),
         Step::ServerCode => foot.push(to(t!("view.back"), Step::Server)),
         Step::Own => foot.push(to(t!("view.back"), Step::Choose)),
-        Step::Account if app.settings.network.is_some() => foot
+        Step::Account if !app.settings.networks.is_empty() => foot
             .push(plain(t!("network.manage"), Some(send(Message::Site))))
-            .push(link(t!("view.sign_out"), send(Message::SignOut))),
+            .push(to(t!("view.add_an_account"), Step::SignIn)),
         _ => foot,
     };
     let close = plain(t!("view.close"), Some(send(Message::Close)));
@@ -949,7 +1017,7 @@ pub fn view(app: &Launcher, step: Step) -> Part<'_> {
 }
 
 /// A username that nobody can read off a stream: `an***`.
-fn hidden(name: &str) -> String {
+pub fn hidden(name: &str) -> String {
     let first: String = name.chars().take(2).collect();
     format!("{first}***")
 }
@@ -1008,7 +1076,8 @@ mod tests {
         press(&mut launcher, "", "network-join-again.png");
 
         // Signed in and new on the server.
-        launcher.settings.network = Some("someone".into());
+        launcher.settings.networks = vec!["someone".into()];
+        launcher.entering = Some("someone".into());
         let _ = launcher.update(send(Message::Close));
         press(&mut launcher, "", "network-offer-in.png");
         let server = launcher.server.clone().unwrap();
@@ -1037,6 +1106,7 @@ mod tests {
 
         // Another Network account plays as somebody else, so the first one goes.
         launcher.resuming = Some("anna".into());
+        launcher.entering = Some("someone".into());
         let other = Ok(Box::new(signed("nw_1", None)));
         let _ = launcher.update(send(Message::Entered(server.clone(), other)));
         assert_eq!(launcher.accounts(), ["nw_1"]);
@@ -1044,18 +1114,17 @@ mod tests {
 
         let ended = Trouble { over: true, ..Trouble::plain(t!("network.signed_out")) };
         launcher.then_play = true;
+        launcher.entering = Some("someone".into());
         let _ =
             launcher.update(send(Message::Entered(server.clone(), Err(Entry::SignedOut(ended)))));
         assert_eq!(launcher.network.step, Some(Step::SignIn));
-        assert_eq!(launcher.accounts(), ["nw_1"], "a new sign-in plays it again");
+        assert!(launcher.accounts().is_empty() && !is_marked(&server, "nw_1"));
+        assert!(launcher.settings.networks.is_empty());
         press(&mut launcher, "", "network-ended.png");
         assert!(launcher.then_play);
         press(&mut launcher, "Close", "network-ended-close.png");
         assert!(!launcher.then_play, "closed, so nothing starts later");
-
-        let _ = launcher.update(send(Message::SignOut));
-        assert!(launcher.accounts().is_empty() && !is_marked(&server, "nw_1"));
-        assert_eq!(launcher.settings.network, None);
+        assert!(launcher.offers_network());
     }
 
     #[test]
@@ -1063,7 +1132,7 @@ mod tests {
         let own = tempfile::tempdir().unwrap();
         let mut launcher = joining(own.path());
         launcher.info.as_mut().unwrap().account = true;
-        launcher.settings.network = Some("someone".into());
+        launcher.settings.networks = vec!["someone".into()];
         let server = launcher.server.clone().unwrap();
         let _ = launcher.sign_in_answered(Ok(Box::new(signed("nw_2", Some("Bert")))));
         let _ = launcher.update(app::Message::Account(crate::account::Message::Show));
@@ -1103,6 +1172,80 @@ mod tests {
         for name in ["carl", "nw_3"] {
             let _ = kept::forget(&server, name);
         }
+    }
+
+    #[test]
+    fn every_network_account_is_listed_and_one_button_plays() {
+        let own = tempfile::tempdir().unwrap();
+        let mut launcher = joining(own.path());
+        let server = launcher.server.clone().unwrap();
+        press(&mut launcher, "Sign in with a Network account", "networks-0.png");
+        assert_eq!(launcher.network.step, Some(Step::SignIn));
+        launcher.network.close();
+
+        // One that never played here is listed as well.
+        launcher.settings.networks = vec!["first".into()];
+        assert!(!launcher.offers_network() && launcher.accounts().is_empty());
+        assert_eq!(launcher.chosen_network(), Some("first"));
+        press(&mut launcher, "", "networks-1.png");
+        let _ = launcher.update(app::Message::Main);
+        assert!(launcher.signing_in && launcher.then_play);
+        assert_eq!(launcher.entering.as_deref(), Some("first"));
+        launcher.then_play = false;
+        let one = Ok(Box::new(signed("nw_a", Some("Anna"))));
+        let _ = launcher.update(send(Message::Entered(server.clone(), one)));
+        assert_eq!((launcher.accounts(), launcher.new_networks().len()), (vec!["nw_a"], 0));
+
+        press(&mut launcher, "Add an account", "networks-add.png");
+        assert_eq!(launcher.network.step, Some(Step::SignIn));
+        launcher.network.close();
+        launcher.settings.networks.push("second".into());
+        press(&mut launcher, "se***", "networks-2-new.png");
+        assert_eq!(launcher.chosen_network(), Some("second"));
+        press(&mut launcher, "", "networks-2-picked.png");
+        let _ = launcher.update(app::Message::Main);
+        assert_eq!(launcher.entering.as_deref(), Some("second"));
+        launcher.then_play = false;
+        let two = Ok(Box::new(signed("nw_b", Some("Bert"))));
+        let _ = launcher.update(send(Message::Entered(server.clone(), two)));
+        assert_eq!((launcher.accounts(), launcher.chosen()), (vec!["nw_a", "nw_b"], Some("nw_b")));
+        press(&mut launcher, "Anna", "networks-2.png");
+        press(&mut launcher, "", "networks-2-first.png");
+        let _ = launcher.update(app::Message::Main);
+        assert_eq!(launcher.entering.as_deref(), Some("first"));
+        assert_eq!(launcher.resuming.as_deref(), Some("nw_a"));
+        (launcher.signing_in, launcher.then_play, launcher.resuming) = (false, false, None);
+
+        let _ = launcher.update(app::Message::SignOut("nw_a".into()));
+        assert_eq!((launcher.accounts(), launcher.network.step), (vec!["nw_b"], None));
+        assert_eq!(launcher.settings.networks, ["second"]);
+        let _ = launcher.update(app::Message::SignOut("nw_b".into()));
+        assert!(launcher.offers_network());
+        press(&mut launcher, "Create a Network account", "networks-out.png");
+        assert_eq!(launcher.network.step, Some(Step::Join));
+    }
+
+    #[test]
+    fn the_sign_in_of_the_launcher_before_is_kept() {
+        let own = tempfile::tempdir().unwrap();
+        let site = site().unwrap();
+        let user = format!("old-{}", std::process::id());
+        kept::save(site, MARK, "token").unwrap();
+        let mut settings = Settings { network: Some(user.clone()), ..Settings::default() };
+        settings.add_account("https://old.invalid", "nw_1");
+        settings.set_network("https://old.invalid", "nw_1", true);
+        settings.save(own.path()).unwrap();
+        let mut settings = Settings::load(own.path());
+        adopt(&mut settings, own.path());
+        assert_eq!(settings.networks, [user.as_str()]);
+        assert_eq!(settings.network_of("https://old.invalid", "nw_1"), Some(user.as_str()));
+        assert_eq!(token(&user).unwrap().as_str(), "token");
+        assert!(kept::load(site, MARK).is_none());
+        assert!(Settings::load(own.path()) == settings);
+        settings.networks.clear();
+        adopt(&mut settings, own.path());
+        assert!(settings.accounts.is_empty(), "nobody signed in plays it");
+        kept::forget(site, &entry(&user)).unwrap();
     }
 
     #[test]
@@ -1148,15 +1291,15 @@ mod tests {
         let mut launcher = joining(own.path());
         launcher.info.as_mut().unwrap().network = Some("https://other.example.org".into());
         assert!(launcher.offers_network(), "never the server's own sign-in");
-        launcher.settings.network = Some("someone".into());
-        let _ = launcher.enter_network();
+        launcher.settings.networks = vec!["someone".into()];
+        let _ = launcher.enter_network(Some("someone".into()));
         assert!(!launcher.signing_in && launcher.network.step.is_none());
-        launcher.settings.network = None;
+        launcher.settings.networks.clear();
         press(&mut launcher, "", "network-another.png");
         let info = launcher.info.clone().unwrap();
-        assert!(pass(&launcher.agent, &info).is_err_and(|trouble| !trouble.over));
+        assert!(pass(&launcher.agent, &info, Some("someone")).is_err_and(|trouble| !trouble.over));
         let _ = launcher.update(send(Message::Open(Step::Account)));
-        launcher.settings.network = Some("someone".into());
+        launcher.settings.networks = vec!["someone".into()];
         press(&mut launcher, "", "network-account.png");
         assert_eq!(hidden("someone"), "so***");
         let _ = launcher.update(send(Message::Open(Step::SignIn)));

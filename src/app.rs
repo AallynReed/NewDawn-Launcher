@@ -47,6 +47,7 @@ const STALE: Duration = Duration::from_secs(30);
 pub fn run() -> iced::Result {
     let mut settings = Settings::load(&settings::own_folder());
     settings.follow(&settings::own_folder());
+    network::adopt(&mut settings, &settings::own_folder());
     let window = first_window(&settings);
     // Read once: a damaged file is put aside by the first look at it.
     let settings = std::cell::Cell::new(Some(settings));
@@ -109,8 +110,10 @@ pub enum Message {
     MailAgain,
     Keep(bool),
     SignIn,
-    Play(String),
     SignOut(String),
+    /// Chooses who plays.
+    Pick(String),
+    PickNetwork(String),
     AddAccount,
     /// Opens the page of the website that makes an account.
     SignUp(String),
@@ -326,6 +329,10 @@ pub struct Launcher {
     passing: Vec<Session>,
     /// The account whose kept sign-in is being used right now.
     pub resuming: Option<String>,
+    /// The Network account that is on its way in.
+    pub entering: Option<String>,
+    /// The Network account picked to play, which has not played here yet.
+    pub picked: Option<String>,
     /// The website was opened to make an account, which then signs in here.
     pub signing_up: bool,
     /// The sign-in form is open though there are accounts.
@@ -447,6 +454,8 @@ impl Launcher {
             checking_mods: false,
             passing: Vec::new(),
             resuming: None,
+            entering: None,
+            picked: None,
             signing_up: false,
             adding: false,
             then_play: false,
@@ -1012,6 +1021,9 @@ impl Launcher {
         let (Some(server), Some(info)) = (self.server.clone(), self.info.clone()) else {
             return Task::none();
         };
+        let accounts = self.settings.accounts.iter().filter(|one| one.server == server);
+        let players = accounts.filter_map(|one| Some((one.name.clone(), one.with.clone()?)));
+        self.account.players = players.collect();
         if matches!(message, account::Message::Show) {
             self.mods_open = false;
             (self.shots.open, self.home.open) = (false, false);
@@ -1167,12 +1179,28 @@ impl Launcher {
 
     /// Whether the window asks for a name and password, not for one of the accounts.
     pub fn asks_name(&self) -> bool {
-        self.adding || self.accounts().is_empty()
+        let adding = self.adding && !self.takes_network();
+        adding || (self.accounts().is_empty() && self.new_networks().is_empty())
     }
 
-    /// Whether the window offers to play with the Network account.
+    /// Whether the window offers to sign in to the Network, as nobody is.
     pub fn offers_network(&self) -> bool {
         self.takes_network() && self.asks_name()
+    }
+
+    /// The signed-in Network accounts that have not played on this server from here.
+    pub fn new_networks(&self) -> Vec<&str> {
+        match (&self.server, self.knows_network()) {
+            (Some(server), true) => self.settings.networks_new_on(server),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The one of [`Self::new_networks`] that plays next.
+    pub fn chosen_network(&self) -> Option<&str> {
+        let new = self.new_networks();
+        let picked = new.iter().find(|user| Some(**user) == self.picked.as_deref());
+        picked.or(new.first().filter(|_| self.accounts().is_empty())).copied()
     }
 
     /// Where the server's public API is.
@@ -1264,6 +1292,12 @@ impl Launcher {
         names.iter().find(|name| **name == self.settings.name).or(names.first()).copied()
     }
 
+    /// The Network account that plays `name` here.
+    fn player_of(&self, name: &str) -> Option<String> {
+        let server = self.server.as_deref().unwrap_or_default();
+        self.settings.network_of(server, name).map(str::to_owned)
+    }
+
     /// Starts the game for the account `name`, on a new ticket when its sign-in is kept: a ticket
     /// holds only for the address it was asked from, and for some hours.
     fn play(&mut self, name: String) -> Task<Message> {
@@ -1275,8 +1309,9 @@ impl Launcher {
         if let Some(token) = kept::load(self.server.as_deref().unwrap_or_default(), &name) {
             self.then_play = true;
             if token.as_str() == network::MARK {
+                let user = self.player_of(&name);
                 self.resuming = Some(name);
-                let task = self.enter_network();
+                let task = self.enter_network(user);
                 if !self.signing_in {
                     self.resuming = None;
                 }
@@ -1289,8 +1324,9 @@ impl Launcher {
             return self.start(&signed);
         }
         if self.takes_network() {
+            let user = self.player_of(&name);
             (self.then_play, self.resuming) = (true, Some(name));
-            return self.enter_network();
+            return self.enter_network(user);
         }
         self.forget(&name);
         self.name = name;
@@ -1496,16 +1532,21 @@ impl Launcher {
                 self.progress.stop.store(true, Ordering::Relaxed);
                 Task::none()
             }
-            Files::Ready if self.offers_network() => {
+            Files::Ready if self.offers_network() || self.chosen_network().is_some() => {
+                self.bare = false;
                 self.then_play = true;
-                self.enter_network()
+                let user = self.chosen_network().map(str::to_owned);
+                self.enter_network(user)
             }
             Files::Ready if self.asks_name() => {
                 self.then_play = true;
                 self.sign_in()
             }
             Files::Ready => match self.chosen().map(str::to_owned) {
-                Some(name) => self.play(name),
+                Some(name) => {
+                    self.bare = false;
+                    self.play(name)
+                }
                 None => Task::none(),
             },
         }
@@ -1620,7 +1661,7 @@ impl Launcher {
         let mut names: Vec<&str> = kept.map(|account| account.name.as_str()).collect();
         names.extend(self.accounts());
         names.extend([self.settings.name.as_str(), self.name.trim()]);
-        names.extend(self.settings.network.as_deref());
+        names.extend(self.settings.networks.iter().map(String::as_str));
         names
     }
 
@@ -1826,15 +1867,23 @@ impl Launcher {
                 self.settings.keep = keep;
                 self.save();
             }
-            Message::Play(name) => {
-                self.bare = false;
-                return self.play(name);
+            Message::Pick(name) => {
+                self.picked = None;
+                self.settings.name = name;
+                self.save();
             }
+            Message::PickNetwork(user) => self.picked = Some(user),
             Message::PlayBare(name) => {
                 self.bare = true;
                 return self.play(name);
             }
-            Message::SignOut(name) => self.sign_out(&name),
+            Message::SignOut(name) => {
+                let user = self.player_of(&name);
+                self.sign_out(&name);
+                if let Some(user) = user {
+                    return self.network_page(network::Message::SignOut(user));
+                }
+            }
             Message::ShowAccounts => {
                 self.signing_up = false;
                 self.trouble = None;
@@ -2497,6 +2546,7 @@ impl Launcher {
         self.trouble = None;
         self.name.clear();
         self.settings.name = signed.name.clone();
+        self.picked = None;
         self.save();
         if let Some(token) = &signed.token {
             let server = self.server.clone().unwrap_or_default();
@@ -2505,6 +2555,8 @@ impl Launcher {
                     self.settings.add_account(&server, &signed.name);
                     let network = token.as_str() == network::MARK;
                     self.settings.set_network(&server, &signed.name, network);
+                    let user = self.entering.take().filter(|_| network);
+                    self.plays_now(&server, &signed.name, user.as_deref());
                     self.settings.set_shown(&server, &signed.name, signed.shown.clone());
                     self.save();
                 }
@@ -2668,6 +2720,11 @@ pub mod tests {
         launcher.info = Some(serde_json::from_str(info).unwrap());
         launcher.files = Files::Ready;
         launcher
+    }
+
+    fn pick_and_play(launcher: &mut Launcher, name: &str) {
+        let _ = launcher.update(Message::Pick(name.into()));
+        let _ = launcher.update(Message::Main);
     }
 
     /// Presses what shows `words`, and with the folder in `TRV_PICTURES` draws the window there
@@ -3004,9 +3061,9 @@ pub mod tests {
         launcher.games.push(Game::running("bert"));
         assert_eq!(press(&mut launcher, "Playing", "playing"), 0);
         press(&mut launcher, "Play", "playing");
-        let _ = launcher.update(Message::Play("bert".into()));
+        pick_and_play(&mut launcher, "bert");
         assert!(launcher.trouble.is_none());
-        let _ = launcher.update(Message::Play("anna".into()));
+        pick_and_play(&mut launcher, "anna");
         assert!(launcher.trouble.is_some(), "an empty file is no game, and it was tried");
 
         launcher.games.clear();
@@ -3040,7 +3097,7 @@ pub mod tests {
         }
         signed_in(&mut launcher, "anna");
         launcher.settings.set_own_mods(launcher.server.as_deref().unwrap(), "anna", true);
-        let _ = launcher.update(Message::Play("anna".into()));
+        pick_and_play(&mut launcher, "anna");
         let _ = launcher.update(Message::Mods(mods::Message::Mine(Err("No, anna.".into()))));
         let details = launcher.details();
         assert!(!details.contains("anna"), "{details}");
@@ -3431,7 +3488,7 @@ pub mod tests {
         assert!(launcher.signing_in && launcher.checking_mods && launcher.games.is_empty());
         assert_eq!(launcher.queue.len(), 1, "the next one waits");
         press(&mut launcher, "", "rules-checking");
-        let _ = launcher.update(Message::Play("bert".into()));
+        pick_and_play(&mut launcher, "bert");
         assert!(launcher.games.is_empty());
 
         let broken = Broken {
@@ -3446,7 +3503,7 @@ pub mod tests {
         assert!(why.starts_with("Example does not allow Bright Hat"), "{why}");
         press(&mut launcher, "", "rules-broken");
 
-        let _ = launcher.update(Message::Play("anna".into()));
+        pick_and_play(&mut launcher, "anna");
         assert!(launcher.checking_mods && launcher.trouble.is_none());
         let checked = Ok((Vec::new(), Some("The Mods hub cannot be reached.".into())));
         let _ = launcher.update(Message::ModsChecked(signed(), folder, checked));

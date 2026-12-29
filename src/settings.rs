@@ -56,8 +56,11 @@ pub struct Settings {
     pub recent: Vec<Saved>,
     /// Whether the Servers tab leaves out how long the way to a server is.
     pub no_ping: bool,
-    /// The address of the Network account that is signed in (`crate::network`).
+    /// The Network account that a launcher until 2026.12.11b was signed in to.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub network: Option<String>,
+    /// The Network accounts that are signed in, by username (`crate::network`).
+    pub networks: Vec<String>,
     /// The bug reports sent, the newest first (`crate::bug`).
     pub bugs: Vec<Sent>,
     /// The file was there and neither it nor the copy before it could be read.
@@ -178,11 +181,20 @@ pub struct Account {
     /// Played with the Network account.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub network: bool,
+    /// Which Network account plays it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub with: Option<String>,
 }
 
 impl Account {
     fn new(server: &str, name: &str) -> Self {
-        Self { server: server.to_owned(), name: name.to_owned(), shown: None, network: false }
+        Self {
+            server: server.to_owned(),
+            name: name.to_owned(),
+            shown: None,
+            network: false,
+            with: None,
+        }
     }
 }
 
@@ -208,6 +220,7 @@ impl Default for Settings {
             ahead: true,
             no_upscalers: false,
             network: None,
+            networks: Vec::new(),
             bugs: Vec::new(),
             favourites: Vec::new(),
             recent: Vec::new(),
@@ -424,6 +437,28 @@ impl Settings {
 
     pub fn is_network(&self, server: &str, name: &str) -> bool {
         self.account(server, name).is_some_and(|account| account.network)
+    }
+
+    /// The Network account that plays `name`.
+    pub fn network_of(&self, server: &str, name: &str) -> Option<&str> {
+        self.account(server, name)?.with.as_deref()
+    }
+
+    /// The Network accounts that have not played on `server` from here.
+    pub fn networks_new_on(&self, server: &str) -> Vec<&str> {
+        let here = |user: &str| {
+            let mut all = self.accounts.iter();
+            all.any(|one| one.server == server && one.with.as_deref() == Some(user))
+        };
+        self.networks.iter().map(String::as_str).filter(|user| !here(user)).collect()
+    }
+
+    pub fn set_with(&mut self, server: &str, name: &str, with: Option<&str>) {
+        for account in &mut self.accounts {
+            if account.server == server && account.name == name {
+                account.with = with.map(str::to_owned);
+            }
+        }
     }
 
     pub fn set_network(&mut self, server: &str, name: &str, network: bool) {

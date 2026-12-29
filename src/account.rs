@@ -445,6 +445,8 @@ pub struct Page {
     pub of: Option<String>,
     /// Its player proves who they are with their Network account, not with a password.
     pub by_network: bool,
+    /// The accounts here that a Network account plays, each with its username.
+    pub players: Vec<(String, String)>,
     session: Option<Zeroizing<String>>,
     used: Option<Instant>,
     pub about: Option<Box<About>>,
@@ -572,10 +574,11 @@ fn picture(address: &str) -> Option<(image::Handle, u32)> {
 fn prove(
     agent: &Agent,
     info: &ServerInfo,
+    user: Option<&str>,
     act: Act,
     form: &mut Vec<(&'static str, Zeroizing<String>)>,
 ) -> Result<(), String> {
-    let (pass, password) = network::proof(agent, info)?;
+    let (pass, password) = network::proof(agent, info, user)?;
     form.retain(|(name, _)| *name != "password");
     form.push(if act == Act::Open { ("pass", pass) } else { ("password", password) });
     Ok(())
@@ -729,13 +732,16 @@ impl Page {
         let mut form = self.form(act);
         let proves = self.by_network && act.needs(self).contains(&Field::Password);
         let ended = self.ending.clone().filter(|_| act == Act::End);
+        let user = self.players.iter().find(|(name, _)| *name == whom.name);
+        let user = user.map(|(_, user)| user.clone());
         work(move || {
             let kept = kept::load(&whom.server, &whom.name);
             let kept = kept.filter(|token| token.as_str() != network::MARK);
             let shown = kept.as_ref().filter(|_| act.ends_sign_ins());
             let token = shown.map(|token| ("token", token.as_str()));
             let mut fields: Vec<(&str, &str)> = vec![("session", session.as_str())];
-            let proof = if proves { prove(&agent, &info, act, &mut form) } else { Ok(()) };
+            let proof =
+                if proves { prove(&agent, &info, user.as_deref(), act, &mut form) } else { Ok(()) };
             fields.extend(form.iter().map(|(name, value)| (*name, value.as_str())));
             fields.extend(token);
             let answer = proof.and_then(|()| ask(&agent, &info, act.path(), &fields));
