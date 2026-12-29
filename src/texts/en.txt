@@ -88,6 +88,7 @@ report_a_problem = Report a problem
 close = Close
 version = Version {version}
 server_version = Server version {version}
+client_version = Client version {version}
 game_build = Game build {build}
 files_to_download = {count} file to download, {size}.|{count} files to download, {size}.
 language = Language

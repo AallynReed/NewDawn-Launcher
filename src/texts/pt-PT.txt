@@ -88,6 +88,7 @@ report_a_problem = Comunicar um problema
 close = Fechar
 version = Versão {version}
 server_version = Versão do servidor {version}
+client_version = Versão do cliente {version}
 game_build = Build do jogo {build}
 files_to_download = {count} ficheiro para transferir, {size}.|{count} ficheiros para transferir, {size}.
 language = Idioma

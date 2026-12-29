@@ -88,6 +88,7 @@ report_a_problem = 문제 신고
 close = 닫기
 version = 버전 {version}
 server_version = 서버 버전 {version}
+client_version = 클라이언트 버전 {version}
 game_build = 게임 빌드 {build}
 files_to_download = 다운로드할 파일 {count}개, {size}.
 language = 언어

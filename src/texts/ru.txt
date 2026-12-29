@@ -88,6 +88,7 @@ report_a_problem = Сообщить о проблеме
 close = Закрыть
 version = Версия {version}
 server_version = Версия сервера {version}
+client_version = Версия клиента {version}
 game_build = Сборка игры {build}
 files_to_download = Нужно загрузить {count} файл, {size}.|Нужно загрузить {count} файла, {size}.|Нужно загрузить {count} файлов, {size}.
 language = Язык

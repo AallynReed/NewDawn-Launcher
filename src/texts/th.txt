@@ -88,6 +88,7 @@ report_a_problem = รายงานปัญหา
 close = ปิด
 version = เวอร์ชัน {version}
 server_version = เวอร์ชัน^เซิร์ฟเวอร์ {version}
+client_version = เวอร์ชัน^ไคลเอนต์ {version}
 game_build = บิลด์^เกม {build}
 files_to_download = ต้องดาวน์โหลด {count} ไฟล์ {size}
 language = ภาษา

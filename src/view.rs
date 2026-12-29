@@ -537,7 +537,10 @@ fn game(app: &Launcher) -> Part<'_> {
     let plays = app.info.as_ref().map(|info| {
         let small = |text| words(text, 12.0, look::INK_2);
         let server = info.version.as_ref().map(|version| t!("view.server_version", version));
-        column![].push(server.map(small)).push(small(t!("view.game_build", build = info.build)))
+        let client = app.client_version.as_ref();
+        let client = client.map(|version| t!("view.client_version", version));
+        let build = t!("view.game_build", build = info.build);
+        column![].push(server.map(small)).push(client.map(small)).push(small(build))
     });
     let foot = row![].push(plays).push(space::horizontal());
     let foot = foot.push(link(t!("view.settings"), Message::OpenSettings)).align_y(Alignment::End);

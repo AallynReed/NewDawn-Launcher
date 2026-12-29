@@ -417,6 +417,9 @@ pub fn tabs(app: &Launcher) -> Part<'_> {
             .spacing(12)
             .align_y(Alignment::Center)
     });
+    let own = words(t!("view.version", version = crate::VERSION), 13.0, look::INK_2);
+    let tabs =
+        tabs.push(space::horizontal()).push(own.wrapping(iced::widget::text::Wrapping::None));
     let tabs = tabs.spacing(6).align_y(Alignment::Center);
     let line = |line, high| {
         let line = container(line).padding([0, 28]).width(Length::Fill).align_y(Alignment::Center);

@@ -88,6 +88,7 @@ report_a_problem = 問題を報告
 close = 閉じる
 version = バージョン {version}
 server_version = サーバーのバージョン {version}
+client_version = クライアントのバージョン {version}
 game_build = ゲームのビルド {build}
 files_to_download = ダウンロードするファイルは {count} 個、{size} です。
 language = 言語

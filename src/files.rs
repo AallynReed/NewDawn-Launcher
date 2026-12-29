@@ -38,6 +38,9 @@ pub struct FileEntry {
     pub path: String,
     pub size: u64,
     pub sha256: String,
+    /// The version of a program, where the list tells it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
     /// The game changes this file itself: it is fetched when missing and then left alone.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub changes: bool,
@@ -868,7 +871,8 @@ pub mod tests {
     pub fn entry(path: &str, body: &[u8]) -> FileEntry {
         let sha256 = hex(&Sha256::digest(body));
         let size = body.len() as u64;
-        FileEntry { path: path.into(), size, sha256, changes: false, packed: None, from: None }
+        let (changes, packed, from, version) = (false, None, None, None);
+        FileEntry { path: path.into(), size, sha256, version, changes, packed, from }
     }
 
     pub fn gzip(body: &[u8]) -> Vec<u8> {

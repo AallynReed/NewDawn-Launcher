@@ -305,6 +305,8 @@ pub struct Launcher {
     /// The banner's pictures, the one shown first.
     pub banners: VecDeque<Banner>,
     pub files: Files,
+    /// The version of the server's own client that is in the folder.
+    pub client_version: Option<String>,
     pub progress: Arc<Progress>,
     pub ahead: Ahead,
     /// What the files for upscaling take to download, when the server has them.
@@ -439,6 +441,7 @@ impl Launcher {
             stamp: None,
             banners: VecDeque::new(),
             files: Files::Unknown,
+            client_version: None,
             progress: Arc::default(),
             ahead: Ahead::default(),
             upscalers: None,
@@ -931,6 +934,15 @@ impl Launcher {
             };
             Message::Checked(checked)
         })
+    }
+
+    /// The version that `list` tells of the server's own client.
+    fn version_in(&self, list: &FileList) -> Option<String> {
+        let client = self.info.as_ref()?.client.as_deref()?;
+        let entry = list.files.iter().find(|file| file.path.eq_ignore_ascii_case(client))?;
+        let version = entry.version.as_deref()?;
+        let good = |c: char| c.is_ascii_alphanumeric() || ".-+".contains(c);
+        (version.len() <= 32 && version.chars().all(good)).then(|| version.to_owned())
     }
 
     fn fetch(&mut self, list: Arc<FileList>) -> Task<Message> {
@@ -1615,6 +1627,7 @@ impl Launcher {
     fn go_to(&mut self, server: Option<String>) -> Task<Message> {
         self.account.leave(&self.agent, self.info.as_ref());
         self.account.hide();
+        self.client_version = None;
         let left = Away {
             info: self.info.take(),
             games: std::mem::take(&mut self.games),
@@ -2160,6 +2173,7 @@ impl Launcher {
                 self.upscalers = lacks.upscalers;
                 self.fetch_next = false;
                 self.stamp.clone_from(&list.stamp);
+                self.client_version = self.version_in(&list);
                 if lacks.removed > 0 {
                     self.say(&format!(
                         "{} files that the game has no use for removed.",
@@ -3223,6 +3237,25 @@ pub mod tests {
         assert_eq!(press(&mut launcher, "Update", "new-build"), 1);
         assert_eq!(launcher.games.len(), 1);
         assert!(launcher.trouble.as_ref().is_some_and(|(_, why)| why.contains("Close the game")));
+    }
+
+    #[test]
+    fn the_versions_show() {
+        let own = tempfile::tempdir().unwrap();
+        let mut launcher = ready(own.path());
+        signed_in(&mut launcher, "anna");
+        launcher.info.as_mut().unwrap().client = Some("client.exe".into());
+        let mut client = files::tests::entry("client.exe", b"x");
+        client.version = Some("2026.12.18".into());
+        let list = |files| FileList { build: "X".into(), files, stamp: None };
+        let checked = |files| Message::Checked(Ok((Arc::new(list(files)), Lacks::default())));
+        let _ = launcher.update(checked(vec![client]));
+        assert_eq!(launcher.client_version.as_deref(), Some("2026.12.18"));
+        press(&mut launcher, "Client version 2026.12.18", "versions");
+        press(&mut launcher, &format!("Version {VERSION}"), "versions-nav");
+        look_at(&mut launcher, "versions", "play");
+        let _ = launcher.update(checked(Vec::new()));
+        assert_eq!(launcher.client_version, None);
     }
 
     #[test]
