@@ -705,6 +705,7 @@ easy_to_guess = 这个密码很容易被猜到。请换一个。
 not_an_address = 这不是电子邮件地址。
 signed_out = 请重新登录你的网络账号。
 not_taken = 这个服务器不接受网络账号。
+another_one = 这个服务器使用另一个网络的账号，此启动器无法使用。
 play_with_it = 用我的网络账号游玩
 sign_in_with_it = 用网络账号登录
 create_one = 创建网络账号

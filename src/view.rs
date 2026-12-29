@@ -275,7 +275,11 @@ fn sign_in(app: &Launcher) -> Part<'_> {
     if app.offers_network() {
         return column![network::offer(app)].push(trouble(app, Place::SignIn)).spacing(10).into();
     }
-    let ready = app.info.is_some() && !app.signing_in;
+    // Until the server answers, nobody knows which sign-in it takes.
+    if app.info.is_none() {
+        return column![].push(trouble(app, Place::SignIn)).into();
+    }
+    let ready = !app.signing_in;
     let field = |id: &'static str, value: &str, typed: fn(String) -> Message| {
         text_input("", value)
             .id(id)
@@ -412,7 +416,7 @@ fn files_state(app: &Launcher) -> (&'static str, bool, String) {
             (t!("view.play"), false, t!("view.signing_in_now").into())
         }
         Files::Ready if app.offers_network() => {
-            (t!("view.play"), true, t!("view.sign_in_to_play").into())
+            (t!("view.play"), app.knows_network(), t!("view.sign_in_to_play").into())
         }
         Files::Ready if app.asks_name() => {
             (t!("view.play"), app.typed_both(), t!("view.sign_in_to_play").into())

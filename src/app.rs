@@ -713,7 +713,7 @@ impl Launcher {
         !self.name.trim().is_empty() && !self.password.is_empty() && code
     }
 
-    fn fail(&mut self, place: Place, why: String) -> Task<Message> {
+    pub fn fail(&mut self, place: Place, why: String) -> Task<Message> {
         self.trouble = Some((place, why));
         Task::none()
     }
@@ -1116,7 +1116,7 @@ impl Launcher {
     /// The accounts that are signed in or in the game.
     pub fn accounts(&self) -> Vec<&str> {
         let server = self.server.as_deref().unwrap_or_default();
-        let network = self.info.as_ref().map(network::is_taken);
+        let network = self.info.as_ref().map(network::is_asked);
         let fits = |name: &&str| {
             network.is_none_or(|network| self.settings.is_network(server, name) == network)
         };

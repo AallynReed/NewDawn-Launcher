@@ -705,6 +705,7 @@ easy_to_guess = 이 비밀번호는 추측하기 쉽습니다. 다른 것을 선
 not_an_address = 이메일 주소가 아닙니다.
 signed_out = 네트워크 계정에 다시 로그인하세요.
 not_taken = 이 서버는 네트워크 계정을 받지 않습니다.
+another_one = 이 서버는 다른 네트워크의 계정을 받으며, 이 런처에서는 사용할 수 없습니다.
 play_with_it = 내 네트워크 계정으로 플레이
 sign_in_with_it = 네트워크 계정으로 로그인
 create_one = 네트워크 계정 만들기

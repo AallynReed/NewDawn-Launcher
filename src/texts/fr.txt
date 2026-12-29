@@ -705,6 +705,7 @@ easy_to_guess = Ce mot de passe est facile à deviner. Choisis-en un autre.
 not_an_address = Ce n'est pas une adresse e-mail.
 signed_out = Reconnecte-toi à ton compte du réseau.
 not_taken = Ce serveur n'accepte pas les comptes du réseau.
+another_one = Ce serveur accepte les comptes d'un autre réseau, que ce launcher ne peut pas utiliser.
 play_with_it = Jouer avec mon compte du réseau
 sign_in_with_it = Se connecter avec un compte du réseau
 create_one = Créer un compte du réseau

@@ -776,7 +776,7 @@ fn list(app: &Launcher) -> Part<'_> {
     let again = (!servers.asking).then(|| send(Message::Again));
     let top = row![sideways(row(views).spacing(6)), steady(t!("servers.look_again"), again)];
     let account = send_network(crate::network::Message::Open(crate::network::first(app)));
-    let top = top.push(app.takes_network().then(|| link(t!("network.title"), account)));
+    let top = top.push(app.knows_network().then(|| link(t!("network.title"), account)));
     let field = text_input(t!("servers.search"), &servers.typed)
         .id("servers-search")
         .on_input(|typed| send(Message::Typed(typed)))

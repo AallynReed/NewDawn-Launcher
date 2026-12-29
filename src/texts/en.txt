@@ -705,6 +705,7 @@ easy_to_guess = That password is easy to guess. Choose another.
 not_an_address = This is not an email address.
 signed_out = Sign in to your Network account again.
 not_taken = This server does not take Network accounts.
+another_one = This server takes accounts of another Network, which this launcher cannot use.
 play_with_it = Play with my Network account
 sign_in_with_it = Sign in with a Network account
 create_one = Create a Network account

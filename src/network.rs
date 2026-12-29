@@ -36,6 +36,11 @@ fn site() -> Option<&'static str> {
     NETWORK.or(tested).map(|at| at.trim_end_matches('/')).filter(|at| !at.is_empty())
 }
 
+/// Whether the server takes accounts of a Network, this launcher's or another, and so no others.
+pub fn is_asked(info: &ServerInfo) -> bool {
+    info.network.as_deref().is_some_and(|at| !at.is_empty())
+}
+
 /// Whether players sign in to the server with an account of this launcher's own Network.
 pub fn is_taken(info: &ServerInfo) -> bool {
     let named = info.network.as_deref().map(|at| at.trim_end_matches('/'));
@@ -521,6 +526,11 @@ impl Page {
 
 impl Launcher {
     pub fn takes_network(&self) -> bool {
+        self.info.as_ref().is_some_and(is_asked)
+    }
+
+    /// Whether the server's Network is the one that this launcher signs in to.
+    pub fn knows_network(&self) -> bool {
         self.info.as_ref().is_some_and(is_taken)
     }
 
@@ -655,6 +665,10 @@ impl Launcher {
         if self.signing_in {
             return Task::none();
         }
+        if !is_taken(&info) {
+            self.then_play = false;
+            return self.fail(app::Place::SignIn, t!("network.another_one").into());
+        }
         if self.settings.network.is_none() {
             return self.network_page(Message::Open(Step::SignIn));
         }
@@ -679,7 +693,7 @@ impl Launcher {
                 self.settings.network = Some(username);
                 self.save();
                 let goes_on = self.then_play || (self.asks_name() && !self.servers.open);
-                if self.takes_network() && goes_on {
+                if self.knows_network() && goes_on {
                     self.network.close();
                     return self.enter_network();
                 }
@@ -732,6 +746,12 @@ pub fn offer(app: &Launcher) -> Part<'_> {
     let free = !app.signing_in;
     let info = app.info.as_ref();
     let name = info.map_or("New Dawn", |info| &info.name);
+    let title = strong(t!("network.play_on", name = look::short(name, 40)), 18.0);
+    if !app.knows_network() {
+        return column![title, words(t!("network.another_one"), 14.0, look::INK_2)]
+            .spacing(12)
+            .into();
+    }
     let is_in = app.settings.network.is_some();
     let main = match is_in {
         _ if app.signing_in => plain(t!("view.signing_in"), None),
@@ -742,7 +762,7 @@ pub fn offer(app: &Launcher) -> Part<'_> {
     };
     let make = (!is_in).then(|| link(t!("network.create_one"), send(Message::Open(Step::Join))));
     column![
-        strong(t!("network.play_on", name = look::short(name, 40)), 18.0),
+        title,
         words(t!("network.one_account_for_many"), 14.0, look::INK_2),
         row![main].push(make).spacing(18).align_y(Alignment::Center),
     ]
@@ -1127,7 +1147,12 @@ mod tests {
         let own = tempfile::tempdir().unwrap();
         let mut launcher = joining(own.path());
         launcher.info.as_mut().unwrap().network = Some("https://other.example.org".into());
-        assert!(!launcher.offers_network());
+        assert!(launcher.offers_network(), "never the server's own sign-in");
+        launcher.settings.network = Some("someone".into());
+        let _ = launcher.enter_network();
+        assert!(!launcher.signing_in && launcher.network.step.is_none());
+        launcher.settings.network = None;
+        press(&mut launcher, "", "network-another.png");
         let info = launcher.info.clone().unwrap();
         assert!(pass(&launcher.agent, &info).is_err_and(|trouble| !trouble.over));
         let _ = launcher.update(send(Message::Open(Step::Account)));

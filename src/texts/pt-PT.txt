@@ -705,6 +705,7 @@ easy_to_guess = Essa palavra-passe é fácil de adivinhar. Escolhe outra.
 not_an_address = Isto não é um endereço de email.
 signed_out = Inicia sessão outra vez na tua conta da rede.
 not_taken = Este servidor não aceita contas da rede.
+another_one = Este servidor usa contas de outra rede, que este launcher não consegue usar.
 play_with_it = Jogar com a minha conta da rede
 sign_in_with_it = Iniciar sessão com uma conta da rede
 create_one = Criar uma conta da rede
