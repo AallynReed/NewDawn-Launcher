@@ -36,6 +36,14 @@ pub fn adopt(server: &str, name: &str) -> bool {
     moved && forget(server, "").is_ok()
 }
 
+/// Moves the sign-in of `name` from one address to another, which keeps the one it has.
+pub fn carry(from: &str, to: &str, name: &str) {
+    let Some(token) = load(from, name) else { return };
+    if load(to, name).is_some() || save(to, name, &token).is_ok() {
+        let _ = forget(from, name);
+    }
+}
+
 pub fn forget(server: &str, name: &str) -> Result<(), String> {
     match with(server, name, |entry| entry.delete_credential()) {
         Ok(()) | Err(Error::NoEntry) => Ok(()),
@@ -61,6 +69,23 @@ mod tests {
         assert!(load(&server, "a").is_none());
         assert_eq!(load(&server, "b").unwrap().as_str(), "three");
         forget(&server, "b").unwrap();
+    }
+
+    #[test]
+    fn a_sign_in_follows_its_server() {
+        let [old, new] =
+            ["old", "new"].map(|s| format!("https://test-{s}-{}.invalid", std::process::id()));
+        save(&old, "a", "one").unwrap();
+        save(&old, "b", "two").unwrap();
+        save(&new, "b", "three").unwrap();
+        ["a", "b", "c"].iter().for_each(|name| carry(&old, &new, name));
+        assert_eq!(load(&new, "a").unwrap().as_str(), "one");
+        assert_eq!(load(&new, "b").unwrap().as_str(), "three");
+        assert!(
+            load(&old, "a").is_none() && load(&old, "b").is_none() && load(&new, "c").is_none()
+        );
+        forget(&new, "a").unwrap();
+        forget(&new, "b").unwrap();
     }
 
     #[test]

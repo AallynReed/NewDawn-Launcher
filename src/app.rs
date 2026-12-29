@@ -45,7 +45,8 @@ const TOO_SOON: Duration = Duration::from_secs(20);
 const STALE: Duration = Duration::from_secs(30);
 
 pub fn run() -> iced::Result {
-    let settings = Settings::load(&settings::own_folder());
+    let mut settings = Settings::load(&settings::own_folder());
+    settings.follow(&settings::own_folder());
     let window = first_window(&settings);
     // Read once: a damaged file is put aside by the first look at it.
     let settings = std::cell::Cell::new(Some(settings));

@@ -20,7 +20,7 @@ use crate::play::{self, Refused, SignedIn};
 use crate::server::ServerInfo;
 use crate::servers::NETWORK;
 use crate::view::{Part, link, plain};
-use crate::{kept, texts};
+use crate::{kept, settings, texts};
 
 const ANSWER_MAX: u64 = 64 * 1024;
 const SLOWEST: Duration = Duration::from_secs(30);
@@ -43,8 +43,8 @@ pub fn is_asked(info: &ServerInfo) -> bool {
 
 /// Whether players sign in to the server with an account of this launcher's own Network.
 pub fn is_taken(info: &ServerInfo) -> bool {
-    let named = info.network.as_deref().map(|at| at.trim_end_matches('/'));
-    named.is_some() && named == site()
+    let named = info.network.as_deref().map(|at| settings::newest(at.trim_end_matches('/')));
+    named.is_some() && named == site().map(settings::newest)
 }
 
 /// What the window about the Network account begins with.

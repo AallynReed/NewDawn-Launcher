@@ -1,6 +1,6 @@
 //! What the launcher keeps between starts, and where its own files are.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::seasons::Pick;
 use crate::texts::{self, Language};
-use crate::{files, server};
+use crate::{files, kept, network, server};
 
 /// The file beside the launcher that holds the server's address, handed out with it.
 pub const SERVER_FILE: &str = "server.txt";
@@ -152,6 +152,17 @@ pub struct Place {
     pub maximized: bool,
 }
 
+/// New Dawn's addresses until 2026.12.10b, and those since.
+const MOVED: [(&str, &str); 2] = [
+    ("https://trv-login.foxhearth.com", "https://play.trv-newdawn.com"),
+    ("https://network.foxhearth.com", "https://account.trv-newdawn.com"),
+];
+
+/// The address that New Dawn has now, when `address` is one of its old ones.
+pub fn newest(address: &str) -> &str {
+    MOVED.iter().find(|(old, _)| *old == address).map_or(address, |(_, new)| new)
+}
+
 const FILE: &str = "launcher.json";
 /// The settings as they were before the last change.
 const BEFORE: &str = "launcher.before.json";
@@ -230,6 +241,50 @@ impl Settings {
             let _ = fs::rename(own.join(FILE), own.join("launcher.damaged.json"));
         }
         read(BEFORE).unwrap_or_else(|| Self { damaged: there, ..Self::default() })
+    }
+
+    /// Puts New Dawn's new addresses in the place of the old ones, and takes the kept sign-ins along.
+    pub fn follow(&mut self, own: &Path) {
+        let [(old_server, server), (old_network, network)] = MOVED;
+        kept::carry(old_network, network, network::MARK);
+        let Some(new) = self.moved(own) else { return };
+        for account in self.accounts.iter().filter(|account| account.server == old_server) {
+            kept::carry(old_server, server, &account.name);
+        }
+        kept::carry(old_server, server, "");
+        *self = new;
+        let _ = self.save(own);
+    }
+
+    /// These settings with the new addresses; none when they name no old one.
+    fn moved(&self, own: &Path) -> Option<Self> {
+        let mut from = self.clone();
+        for one in &mut from.added {
+            if MOVED.iter().any(|(old, _)| one.address == *old) {
+                one.folder = Some(one.game_folder(own));
+            }
+        }
+        let before = serde_json::to_string(&from).ok()?;
+        let mut text = before.clone();
+        for (old, new) in MOVED {
+            text = text.replace(&format!("\"{old}\""), &format!("\"{new}\""));
+        }
+        if text == before {
+            return None;
+        }
+        let mut new = Self { damaged: self.damaged, ..serde_json::from_str(&text).ok()? };
+        for accounts in [&mut new.accounts, &mut new.own_mods, &mut new.together] {
+            let mut seen = BTreeSet::new();
+            accounts.retain(|one| seen.insert((one.server.clone(), one.name.clone())));
+        }
+        for saved in [&mut new.favourites, &mut new.recent] {
+            let mut seen = BTreeSet::new();
+            saved.retain(|one| seen.insert(one.address.clone()));
+        }
+        let mut seen: BTreeSet<String> = new.first_server().into_iter().collect();
+        new.current.take_if(|current| seen.contains(current));
+        new.added.retain(|one| seen.insert(one.address.clone()));
+        Some(new)
     }
 
     pub fn save(&self, own: &Path) -> Result<(), String> {
@@ -522,6 +577,44 @@ mod tests {
             assert!(may_hold_game(Path::new(folder)).is_err(), "{folder}");
         }
         assert!(may_hold_game(Path::new(r"D:\Games\Glyphs of LibreTRV")).is_ok());
+    }
+
+    #[test]
+    fn new_dawns_new_addresses_are_followed() {
+        let own = Path::new("C:/own");
+        let [(old, new), (_, _)] = MOVED;
+        let saved = |address: &str| Saved {
+            id: String::new(),
+            address: address.into(),
+            name: "New Dawn".into(),
+        };
+        let mut settings = Settings::default();
+        assert!(settings.moved(own).is_none());
+        settings.add_account(old, "anna");
+        settings.add_account(old, "ben");
+        settings.add_account(new, "anna");
+        settings.add_account("https://other.example.org", "anna");
+        settings.set_network(old, "ben", true);
+        settings.names.insert(old.into(), "New Dawn".into());
+        settings.favourites = vec![saved(old), saved(new)];
+        settings.added.push(Added { address: old.into(), folder: None });
+        settings.current = Some(old.into());
+        let moved = settings.moved(own).unwrap();
+        assert_eq!(moved.accounts(new).collect::<Vec<_>>(), ["anna", "ben"]);
+        assert_eq!(moved.accounts.len(), 3);
+        assert!(moved.is_network(new, "ben"));
+        assert_eq!(moved.server_name(new), "New Dawn");
+        assert_eq!(moved.favourites.len(), 1);
+        if moved.first_server().as_deref() == Some(new) {
+            assert!(moved.added.is_empty() && moved.current.is_none());
+        } else {
+            assert_eq!(moved.current.as_deref(), Some(new));
+            let folder = own.join("Game trv-login.foxhearth.com");
+            assert_eq!(moved.added[0].folder.as_deref(), Some(folder.as_path()));
+        }
+        assert!(moved.moved(own).is_none());
+        assert_eq!((newest(old), newest(new)), (new, new));
+        assert_eq!(newest("https://other.example.org"), "https://other.example.org");
     }
 
     #[test]
