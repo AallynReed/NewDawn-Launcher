@@ -386,6 +386,22 @@ pub fn inside(path: &str) -> bool {
     path.len() < 220 && path.split('/').all(part) && !first.eq_ignore_ascii_case(OWN)
 }
 
+/// There while each file of the folder was hashed once and no download broke off since.
+fn sure_file(folder: &Path) -> PathBuf {
+    folder.join(OWN).join("sure")
+}
+
+pub fn is_sure(folder: &Path) -> bool {
+    sure_file(folder).exists()
+}
+
+/// Whether the settings file of a game at `path` is one that no game wrote: empty, or with zeros
+/// where a PC lost its power.
+fn is_damaged(path: &Path, sha256: &str) -> bool {
+    let text = fs::read(path).unwrap_or_default();
+    (text.is_empty() || text.contains(&0)) && hash_of(path).is_ok_and(|hash| hash != sha256)
+}
+
 /// The files of `list` that `folder` lacks or has wrong. `every` hashes each one again.
 pub fn missing<'a>(
     list: &'a FileList,
@@ -414,7 +430,7 @@ pub fn missing<'a>(
         let found = seen(&at, &file.sha256);
         let right = match &found {
             None => false,
-            Some(_) if file.changes => true,
+            Some(_) if file.changes => !is_damaged(&at, &file.sha256),
             Some(found) if found.size != file.size => false,
             Some(found) if before.get(&file.path) == Some(found) => true,
             Some(_) => hash_of(&at).is_ok_and(|hash| hash == file.sha256),
@@ -436,6 +452,9 @@ pub fn missing<'a>(
         let _ = write_made(folder, made);
     }
     let mut lacking = std::mem::take(&mut *lock(&lacking));
+    if every && lacking.is_empty() {
+        let _ = fs::write(sure_file(folder), "");
+    }
     lacking.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(lacking)
 }
@@ -489,6 +508,8 @@ pub fn fetch(
     fs::create_dir_all(&parts).map_err(|error| cannot_write(&parts, &error))?;
     let total = groups.iter().map(|group| left(group[0], &parts.join(&group[0].sha256))).sum();
     progress.total.store(total, Ordering::Relaxed);
+    let sure = is_sure(folder);
+    let _ = fs::remove_file(sure_file(folder));
     let memory = Mutex::new(remembered(folder));
     let ours = Mutex::new(fetched(folder));
     let result = each(&groups, |group| {
@@ -512,6 +533,9 @@ pub fn fetch(
     let result =
         result.and_then(|()| written.map_err(|error| cannot_write(&fetched_file(folder), &error)));
     if result.is_ok() {
+        if sure {
+            let _ = fs::write(sure_file(folder), "");
+        }
         let _ = fs::remove_dir_all(&parts);
     }
     result
@@ -630,6 +654,9 @@ fn unpack(copy: &Path, part: &Path, file: &FileEntry) -> Result<(), Miss> {
             Err(_) => break false,
         }
     };
+    if right {
+        to.sync_data().map_err(writes)?;
+    }
     drop(to);
     if !right {
         let _ = fs::remove_file(part);
@@ -796,6 +823,7 @@ fn put(part: &Path, to: &Path, last: bool) -> io::Result<()> {
     }
     let beside = part.with_extension("copy");
     fs::copy(part, &beside)?;
+    OpenOptions::new().write(true).open(&beside)?.sync_data()?;
     fs::rename(&beside, to)
 }
 
@@ -1045,6 +1073,43 @@ pub mod tests {
 
     /// Serves `bodies` by hash with ranges; each request's range is kept. `cut` ends the first
     /// answer after that many bytes.
+    #[test]
+    fn damage_that_looks_right_is_found_once_the_folder_is_not_sure() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = FileEntry { changes: true, ..entry("own.cfg", b"first") };
+        let files = vec![entry("a", b"right"), config];
+        let list = FileList { build: "B".into(), files, stamp: None };
+        let at = dir.path().join("a");
+        fs::write(&at, b"right").unwrap();
+        fs::write(dir.path().join("own.cfg"), b"changed").unwrap();
+        fs::create_dir_all(dir.path().join(OWN)).unwrap();
+        let look = |every| {
+            let lacking = missing(&list, dir.path(), every, &Progress::default()).unwrap();
+            lacking.iter().map(|file| file.path.clone()).collect::<Vec<_>>()
+        };
+        assert!(look(false).is_empty() && !is_sure(dir.path()));
+        assert!(look(true).is_empty() && is_sure(dir.path()));
+
+        let when = fs::metadata(&at).unwrap().modified().unwrap();
+        fs::write(&at, [0; 5]).unwrap();
+        File::options().write(true).open(&at).unwrap().set_modified(when).unwrap();
+        fs::write(dir.path().join("own.cfg"), [0; 7]).unwrap();
+        assert_eq!(look(false), ["own.cfg"], "the other has the same size and time");
+        assert_eq!(look(true), ["a", "own.cfg"]);
+
+        let (base, _) = serve(vec![b"right".to_vec(), b"first".to_vec()], None);
+        let agent = server::agent();
+        let nowhere = "http://127.0.0.1:1";
+        let wrong: Vec<&FileEntry> = list.files.iter().take(1).collect();
+        let gone = Progress::default();
+        gone.stop.store(true, Ordering::Relaxed);
+        assert!(fetch(&agent, nowhere, dir.path(), &wrong, &gone).is_err());
+        assert!(!is_sure(dir.path()), "a download that broke off");
+        let all: Vec<&FileEntry> = list.files.iter().collect();
+        fetch(&agent, &base, dir.path(), &all, &Progress::default()).unwrap();
+        assert!(look(true).is_empty() && is_sure(dir.path()));
+    }
+
     fn serve(bodies: Vec<Vec<u8>>, cut: Option<usize>) -> (String, Arc<Mutex<Vec<Option<usize>>>>) {
         serve_busy(bodies, cut, false)
     }

@@ -225,6 +225,8 @@ pub struct Lacks {
     pub bytes: u64,
     /// Nothing of the game is there yet.
     pub all: bool,
+    /// Each of them was right before, so this is damage and no update.
+    pub damaged: bool,
     /// How many files were removed that the game has no use for any more.
     pub removed: usize,
     /// What the files for upscaling take to download, when the server has them.
@@ -313,6 +315,10 @@ pub struct Launcher {
     pub upscalers: Option<u64>,
     /// The player just asked for them, so what is missing is fetched at once.
     fetch_next: bool,
+    /// How many damaged files the repair under way replaces.
+    repairing: Option<usize>,
+    /// How many the last one replaced.
+    pub mended: usize,
     pub name: String,
     /// The name in the form came from the launcher and is not to be read off the screen.
     pub name_hidden: bool,
@@ -446,6 +452,8 @@ impl Launcher {
             ahead: Ahead::default(),
             upscalers: None,
             fetch_next: false,
+            repairing: None,
+            mended: 0,
             name: settings.name.clone(),
             name_hidden: !settings.name.is_empty(),
             revealed: BTreeSet::new(),
@@ -878,6 +886,7 @@ impl Launcher {
             return Task::none();
         };
         let folder = self.folder();
+        let every = every || !files::is_sure(&folder);
         let Some(base) = info.files.clone() else {
             if folder.join(play::EXE).is_file() {
                 self.files = Files::Ready;
@@ -899,7 +908,12 @@ impl Launcher {
             let extra = extra.ok().flatten().map_or_else(Vec::new, |list| list.files);
             let cost = extra.iter().map(files::FileEntry::cost).sum();
             let look = |list: FileList| {
+                let before = files::fetched(&folder);
                 let lacking = files::missing(&list, &folder, every, &progress)?;
+                let was_right = |file: &&files::FileEntry| {
+                    file.changes || before.get(&file.path) == Some(&file.sha256)
+                };
+                let damaged = !before.is_empty() && lacking.iter().all(was_right);
                 if default {
                     files::adopt(&folder);
                 }
@@ -908,6 +922,7 @@ impl Launcher {
                 let lacks = Lacks {
                     removed: if tidy { files::tidy(&list, &folder) } else { 0 },
                     files: lacking.len(),
+                    damaged,
                     bytes: ahead::left(&folder, &lacking),
                     all: lacking.len() == list.files.len(),
                     upscalers: (!extra.is_empty()).then_some(cost),
@@ -934,6 +949,18 @@ impl Launcher {
             };
             Message::Checked(checked)
         })
+    }
+
+    /// Looks at every file again after a game that failed, and replaces the damaged ones.
+    fn repair(&mut self) -> Task<Message> {
+        let ours = self.info.as_ref().is_some_and(|info| info.files.is_some())
+            && !files::is_foreign(&self.folder());
+        if !ours || !self.games.is_empty() || !matches!(self.files, Files::Ready) {
+            return Task::none();
+        }
+        self.say("Every file is checked, as the game failed.");
+        (self.fetch_next, self.repairing) = (true, Some(0));
+        self.check(true)
     }
 
     /// The version that `list` tells of the server's own client.
@@ -1410,6 +1437,7 @@ impl Launcher {
             Ok(game) => {
                 self.trouble = None;
                 self.crashed = None;
+                self.mended = 0;
                 self.games.push(game);
                 self.remember();
                 self.note_played();
@@ -1419,7 +1447,10 @@ impl Launcher {
                 }
                 window::latest().and_then(|id| window::minimize(id, true))
             }
-            Err(why) => self.fail(Place::Files, why),
+            Err(why) => {
+                let told = self.fail(Place::Files, why);
+                Task::batch([told, self.repair()])
+            }
         }
     }
 
@@ -1655,6 +1686,7 @@ impl Launcher {
         (self.mods_of, self.assign) = (None, None);
         (self.then_play, self.then_arrange, self.bare) = (false, false, false);
         self.files = Files::Unknown;
+        (self.repairing, self.fetch_next, self.mended) = (None, false, 0);
         self.upscalers = None;
         self.close_settings();
         self.server = server;
@@ -2060,6 +2092,7 @@ impl Launcher {
                 self.settings_open = false;
                 self.trouble = None;
                 self.crashed = None;
+                self.mended = 0;
                 return self.check(true);
             }
             Message::Open(url) => open(&url),
@@ -2181,6 +2214,11 @@ impl Launcher {
                     ));
                 }
                 self.files = Files::Ready;
+                if let Some(count) = self.repairing.take().filter(|count| *count > 0) {
+                    self.say(&format!("{count} damaged files replaced."));
+                    self.mended = count;
+                    (self.crashed, self.trouble) = (None, None);
+                }
                 if self.next_build().is_none() {
                     self.drop_ahead();
                 }
@@ -2190,13 +2228,20 @@ impl Launcher {
                 self.say(&format!("{} files to download.", lacks.files));
                 self.upscalers = lacks.upscalers;
                 self.files = Files::Lacking(Arc::clone(&list), lacks);
-                if std::mem::take(&mut self.fetch_next) && self.games.is_empty() {
+                let count = lacks.files;
+                let mends = lacks.damaged && self.repairing.is_none();
+                let goes_on = std::mem::take(&mut self.fetch_next) || mends;
+                let goes_on = goes_on && self.games.is_empty();
+                let mends = mends || self.repairing.is_some();
+                self.repairing = (goes_on && mends).then_some(count);
+                if goes_on {
                     return self.fetch(list);
                 }
             }
             Message::Checked(Err(why)) => {
                 self.files = Files::Unknown;
                 self.fetch_next = false;
+                self.repairing = None;
                 if why == files::STOPPED {
                     return Task::none();
                 }
@@ -2616,7 +2661,9 @@ impl Launcher {
         if crashed.is_none() && !self.games.is_empty() {
             return Task::none();
         }
-        window::latest().and_then(|id| window::minimize(id, false))
+        let front = window::latest().and_then(|id| window::minimize(id, false));
+        let repair = if crashed.is_some() { self.repair() } else { Task::none() };
+        Task::batch([front, repair])
     }
 
     /// Keys that nothing took: Tab goes to the next thing to press or fill in, Escape closes the settings, Enter
@@ -3237,6 +3284,43 @@ pub mod tests {
         assert_eq!(press(&mut launcher, "Update", "new-build"), 1);
         assert_eq!(launcher.games.len(), 1);
         assert!(launcher.trouble.as_ref().is_some_and(|(_, why)| why.contains("Close the game")));
+    }
+
+    #[test]
+    fn a_failed_game_is_repaired_by_itself() {
+        let own = tempfile::tempdir().unwrap();
+        let mut launcher = ready(own.path());
+        signed_in(&mut launcher, "anna");
+        assert_eq!(launcher.repair().units(), 0, "a server without files");
+        launcher.info.as_mut().unwrap().files = Some("https://files.invalid".into());
+        assert_eq!(launcher.repair().units(), 0, "a game that the launcher did not put there");
+        std::fs::create_dir_all(launcher.folder().join(files::OWN)).unwrap();
+        let failed = |launcher: &mut Launcher| {
+            launcher.crashed = Some("anna".into());
+            launcher.trouble = Some((Place::Files, "The game of anna crashed.".into()));
+            let _ = launcher.repair();
+            assert!(matches!(launcher.files, Files::Checking));
+        };
+        let list = || Arc::new(FileList { build: "X".into(), files: Vec::new(), stamp: None });
+        failed(&mut launcher);
+        let _ = launcher.update(Message::Checked(Ok((list(), Lacks::default()))));
+        assert!(launcher.crashed.is_some() && launcher.trouble.is_some(), "no file was wrong");
+
+        failed(&mut launcher);
+        let lacks = Lacks { files: 2, bytes: 5, ..Lacks::default() };
+        let _ = launcher.update(Message::Checked(Ok((list(), lacks))));
+        assert!(matches!(launcher.files, Files::Fetching), "without a press");
+        let _ = launcher.update(Message::Fetched(Ok(())));
+        let _ = launcher.update(Message::Checked(Ok((list(), Lacks::default()))));
+        assert!(launcher.crashed.is_none() && launcher.trouble.is_none());
+        assert_eq!(launcher.mended, 2);
+        press(&mut launcher, "2 damaged files were replaced. You can play again.", "mended");
+        look_at(&mut launcher, "mended", "");
+        let damaged = Lacks { damaged: true, ..lacks };
+        let _ = launcher.update(Message::Checked(Ok((list(), damaged))));
+        assert!(matches!(launcher.files, Files::Fetching), "damage needs no press");
+        let _ = launcher.update(Message::Checked(Ok((list(), damaged))));
+        assert!(matches!(launcher.files, Files::Lacking(..)), "it is tried once");
     }
 
     #[test]

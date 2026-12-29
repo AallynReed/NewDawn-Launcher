@@ -544,7 +544,12 @@ fn game(app: &Launcher) -> Part<'_> {
     });
     let foot = row![].push(plays).push(space::horizontal());
     let foot = foot.push(link(t!("view.settings"), Message::OpenSettings)).align_y(Alignment::End);
-    side.push(trouble(app, Place::Files))
+    let mended = (app.mended > 0).then(|| {
+        let count = app.mended;
+        words(many!(count, "view.damaged_files_were_replaced", count), 14.0, look::INK)
+    });
+    side.push(mended)
+        .push(trouble(app, Place::Files))
         .push(help(app))
         .push(trouble(app, Place::Server))
         .push(space::vertical())

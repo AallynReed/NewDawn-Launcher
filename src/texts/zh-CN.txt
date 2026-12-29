@@ -90,6 +90,7 @@ version = 版本 {version}
 server_version = 服务器版本 {version}
 client_version = 客户端版本 {version}
 game_build = 游戏版本 {build}
+damaged_files_were_replaced = 已替换 {count} 个损坏的文件。可以重新开始游戏了。
 files_to_download = 需要下载 {count} 个文件，{size}。
 language = 语言
 make_the_account_on_the_website = 请在打开的网站上创建账号，然后在这里输入登录名和密码。

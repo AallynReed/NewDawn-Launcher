@@ -90,6 +90,7 @@ version = バージョン {version}
 server_version = サーバーのバージョン {version}
 client_version = クライアントのバージョン {version}
 game_build = ゲームのビルド {build}
+damaged_files_were_replaced = 破損したファイル {count} 個を置き換えました。もう一度プレイできます。
 files_to_download = ダウンロードするファイルは {count} 個、{size} です。
 language = 言語
 make_the_account_on_the_website = 開いたウェブサイトでアカウントを作成し、そのログイン名とパスワードをここに入力してください。

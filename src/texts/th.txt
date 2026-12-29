@@ -90,6 +90,7 @@ version = เวอร์ชัน {version}
 server_version = เวอร์ชัน^เซิร์ฟเวอร์ {version}
 client_version = เวอร์ชัน^ไคลเอนต์ {version}
 game_build = บิลด์^เกม {build}
+damaged_files_were_replaced = แทนที่^ไฟล์ที่เสียหาย^แล้ว {count} ไฟล์ เล่นต่อ^ได้เลย
 files_to_download = ต้องดาวน์โหลด {count} ไฟล์ {size}
 language = ภาษา
 make_the_account_on_the_website = สร้างบัญชี^บนเว็บไซต์^ที่เปิดขึ้น แล้ว^พิมพ์ชื่อล็อกอิน^และรหัสผ่าน^ที่นี่

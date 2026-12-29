@@ -90,6 +90,7 @@ version = Versão {version}
 server_version = Versão do servidor {version}
 client_version = Versão do cliente {version}
 game_build = Build do jogo {build}
+damaged_files_were_replaced = {count} ficheiro danificado foi substituído. Já pode voltar a jogar.|{count} ficheiros danificados foram substituídos. Já pode voltar a jogar.
 files_to_download = {count} ficheiro para transferir, {size}.|{count} ficheiros para transferir, {size}.
 language = Idioma
 make_the_account_on_the_website = Crie a sua conta no site que se abriu e depois escreva aqui o nome de utilizador e a palavra-passe.

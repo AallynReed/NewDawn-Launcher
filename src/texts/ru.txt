@@ -90,6 +90,7 @@ version = Версия {version}
 server_version = Версия сервера {version}
 client_version = Версия клиента {version}
 game_build = Сборка игры {build}
+damaged_files_were_replaced = Заменён {count} повреждённый файл. Можно играть снова.|Заменено {count} повреждённых файла. Можно играть снова.|Заменено {count} повреждённых файлов. Можно играть снова.
 files_to_download = Нужно загрузить {count} файл, {size}.|Нужно загрузить {count} файла, {size}.|Нужно загрузить {count} файлов, {size}.
 language = Язык
 make_the_account_on_the_website = Создайте аккаунт на открывшемся сайте, а затем введите здесь его логин и пароль.

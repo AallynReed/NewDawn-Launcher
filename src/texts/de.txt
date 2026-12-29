@@ -90,6 +90,7 @@ version = Version {version}
 server_version = Serverversion {version}
 client_version = Client-Version {version}
 game_build = Spiel-Build {build}
+damaged_files_were_replaced = {count} beschädigte Datei wurde ersetzt. Du kannst wieder spielen.|{count} beschädigte Dateien wurden ersetzt. Du kannst wieder spielen.
 files_to_download = {count} Datei herunterzuladen, {size}.|{count} Dateien herunterzuladen, {size}.
 language = Sprache
 make_the_account_on_the_website = Erstelle dein Konto auf der Website, die sich geöffnet hat, und gib dann hier Anmeldenamen und Passwort ein.

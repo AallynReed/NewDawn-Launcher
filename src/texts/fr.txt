@@ -90,6 +90,7 @@ version = Version {version}
 server_version = Version du serveur {version}
 client_version = Version du client {version}
 game_build = Build du jeu {build}
+damaged_files_were_replaced = {count} fichier endommagé a été remplacé. Vous pouvez rejouer.|{count} fichiers endommagés ont été remplacés. Vous pouvez rejouer.
 files_to_download = {count} fichier à télécharger, {size}.|{count} fichiers à télécharger, {size}.
 language = Langue
 make_the_account_on_the_website = Créez votre compte sur le site qui s'est ouvert, puis saisissez ici son identifiant et son mot de passe.
