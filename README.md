@@ -8,7 +8,7 @@ It is a beta version. Not affiliated with or endorsed by Gamigo or Trion Worlds.
 
 ## Get it
 
-1. Download the launcher from the [releases](https://github.com/AallynReed/NewDawn-Launcher/releases)
+1. Download the launcher from the [releases](https://github.com/TRV-NewDawn/NewDawn-Launcher/releases)
 2. Press Install
 3. Sign in and press Play
 
