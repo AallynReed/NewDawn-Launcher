@@ -1,7 +1,8 @@
 //! The launcher's own updates, from the host of the game files: `builds/launcher.json` lists the
 //! newest launcher the way a build lists its files, and names its version as the build. Its
 //! `signature` is by the key whose public half this launcher was built with, so that whoever holds
-//! the host cannot hand out a program of their own.
+//! the host cannot hand out a program of their own. The one for Linux is in
+//! `builds/launcher-linux.json`, and its signature names it, so that neither is taken for the other.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -18,16 +19,27 @@ const UPDATED: &str = "--updated";
 /// The public key of the updates, as hex; a launcher built without one does not update itself.
 const KEY: Option<&str> = option_env!("LIBRETRV_UPDATE_KEY");
 
+/// The list of the newest launcher for this system, and its name in what is signed.
+#[cfg(windows)]
+const LIST: (&str, &str) = ("launcher.json", "LibreTRV-Launcher");
+#[cfg(not(windows))]
+const LIST: (&str, &str) = ("launcher-linux.json", "LibreTRV-Launcher-Linux");
+
 /// The launcher at `base` when it is newer than this one, refused when it is not signed.
 fn find(agent: &Agent, base: &str) -> Result<Option<Newest>, String> {
-    // The list of updates has the Windows launcher alone.
-    if cfg!(any(debug_assertions, not(windows))) {
+    #[cfg(not(windows))]
+    if crate::linux::is_packaged() {
+        // Whoever made the package renews it.
+        return Ok(None);
+    }
+    if cfg!(debug_assertions) {
         return Ok(None);
     }
     let Some(key) = KEY else { return Ok(None) };
-    let newest = files::launcher(agent, base).filter(|newest| newer(&newest.version, VERSION));
+    let newest =
+        files::launcher(agent, base, LIST.0).filter(|newest| newer(&newest.version, VERSION));
     match newest {
-        Some(newest) if !signed(key, &newest) => {
+        Some(newest) if !signed(key, LIST.1, &newest) => {
             Err(failed(&newest.version, t!("update.the_update_is_not_signed_by")))
         }
         newest => Ok(newest),
@@ -51,7 +63,9 @@ pub fn run(agent: &Agent, base: &str) -> Result<Option<PathBuf>, String> {
     let exe = std::env::current_exe().map_err(|error| failed(error.to_string()))?;
     let new = exe.with_extension(format!("new{}", std::process::id()));
     let done = files::one(agent, base, file, &new).and_then(|()| {
-        swap(&exe, &new).map_err(|error| t!("update.its_folder_cannot_be_written", error))
+        may_run(&new)
+            .and_then(|()| swap(&exe, &new))
+            .map_err(|error| t!("update.its_folder_cannot_be_written", error))
     });
     if done.is_err() {
         let _ = fs::remove_file(&new);
@@ -60,10 +74,10 @@ pub fn run(agent: &Agent, base: &str) -> Result<Option<PathBuf>, String> {
 }
 
 /// Whether `newest` is signed with the private half of `key`. What is signed is
-/// `LibreTRV-Launcher <version> <size> <sha256>`.
-fn signed(key: &str, newest: &Newest) -> bool {
+/// `<name> <version> <size> <sha256>`.
+fn signed(key: &str, name: &str, newest: &Newest) -> bool {
     let (file, version) = (&newest.file, &newest.version);
-    let text = format!("LibreTRV-Launcher {version} {} {}", file.size, file.sha256);
+    let text = format!("{name} {version} {} {}", file.size, file.sha256);
     let key = bytes(key).and_then(|key| VerifyingKey::from_bytes(&key).ok());
     let signature = bytes(&newest.signature).map(|bytes| Signature::from_bytes(&bytes));
     key.zip(signature).is_some_and(|(key, by)| key.verify_strict(text.as_bytes(), &by).is_ok())
@@ -102,6 +116,14 @@ const OLD_MAX: u32 = 10;
 
 fn old_name(exe: &Path, n: u32) -> PathBuf {
     exe.with_extension(format!("old{n}"))
+}
+
+/// Lets the program at `path` be started, which on Windows any file can be.
+pub fn may_run(path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o755))?;
+    let _ = path;
+    Ok(())
 }
 
 /// Windows lets a running program be renamed, though not replaced.
@@ -155,7 +177,10 @@ mod tests {
             )
             .into(),
         };
+        let signed = |key: &str, newest: &Newest| signed(key, "LibreTRV-Launcher", newest);
         assert!(signed(PUBLIC, &newest("2030.01.01a", 5)));
+        let linux = super::signed(PUBLIC, "LibreTRV-Launcher-Linux", &newest("2030.01.01a", 5));
+        assert!(!linux, "it is for Windows");
         assert!(!signed(PUBLIC, &newest("2030.01.02a", 5)));
         assert!(!signed(PUBLIC, &newest("2030.01.01a", 6)));
         assert!(!signed(&"0".repeat(64), &newest("2030.01.01a", 5)));

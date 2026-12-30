@@ -358,12 +358,14 @@ the_launcher_is_not_among_windows = Der Launcher steht nicht unter den installie
 the_shortcuts_could_not_be_removed = Die Verknüpfungen konnten nicht entfernt werden: {why}
 the_launcher_is_not_in_the_menu = Der Launcher steht nicht im Anwendungsmenü: {error}.
 the_menu_still_has_the_launcher = Der Launcher konnte nicht aus dem Anwendungsmenü entfernt werden: {error}.
+remove = New Dawn Launcher entfernen
 
 [kept]
 windows_could_not_keep_the_sign = Windows konnte die Anmeldung nicht behalten: {error}.
 windows_could_not_forget_the_sign = Windows konnte die Anmeldung nicht vergessen: {error}.
 the_keyring_could_not_keep = Die Anmeldung konnte nicht behalten werden. Dafür braucht es einen Passwortspeicher wie GNOME Keyring oder KWallet: {error}.
 the_keyring_could_not_forget = Der Passwortspeicher konnte die Anmeldung nicht vergessen: {error}.
+the_keyring_could_not_be_opened = Der Passwortspeicher konnte nicht geöffnet werden: {error}. Entsperre ihn und versuche es noch einmal.
 
 [look]
 gb = {size} GB
@@ -390,6 +392,8 @@ the_launcher_cannot_start_because_it = Der Launcher kann nicht starten, weil er 
 windows_powershell_did_not_start = Windows PowerShell ist nicht gestartet: {error}.
 powershell_failed = PowerShell ist gescheitert.
 windows_names_no_screen = Windows nennt keinen Bildschirm.
+the_desktop_places_windows_itself = Dein Desktop ordnet Fenster selbst an, daher bleiben sie, wo sie sind.
+the_screens_are_not_known = Die Bildschirme sind nicht bekannt: {error}.
 
 [play]
 the_servers_answer_cannot_be_used = Die Antwort des Servers ist nicht brauchbar.
@@ -500,7 +504,7 @@ look_again = Erneut nachsehen
 [bug]
 what_happened = Was ist passiert?
 what_did_you_do = Was hast du gemacht, und was ging schief?
-only_this_is_sent = Gesendet werden nur dein Text, so wie du ihn schreibst, und das, was du unten siehst. Anmeldenamen, dein Windows-Benutzername und Geheimnisse sind aus dem Protokoll entfernt.
+only_this_is_sent = Gesendet werden nur dein Text, so wie du ihn schreibst, und das, was du unten siehst. Anmeldenamen, dein Benutzername am PC und Geheimnisse sind aus dem Protokoll entfernt.
 send_the_log_too = Auch Protokoll und Details des Launchers senden
 too_long = Der Text hat {count} Zeichen, und höchstens {most} können gesendet werden.
 send = Senden

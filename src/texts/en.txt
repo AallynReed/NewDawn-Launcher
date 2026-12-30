@@ -358,12 +358,14 @@ the_launcher_is_not_among_windows = The launcher is not among Windows' installed
 the_shortcuts_could_not_be_removed = The shortcuts could not be removed: {why}
 the_launcher_is_not_in_the_menu = The launcher is not in the applications menu: {error}.
 the_menu_still_has_the_launcher = The launcher could not be taken out of the applications menu: {error}.
+remove = Remove New Dawn Launcher
 
 [kept]
 windows_could_not_keep_the_sign = Windows could not keep the sign-in: {error}.
 windows_could_not_forget_the_sign = Windows could not forget the sign-in: {error}.
 the_keyring_could_not_keep = The sign-in could not be kept. That needs a password store such as GNOME Keyring or KWallet: {error}.
 the_keyring_could_not_forget = The password store could not forget the sign-in: {error}.
+the_keyring_could_not_be_opened = The password store could not be opened: {error}. Unlock it and try again.
 
 [look]
 gb = {size} GB
@@ -390,6 +392,8 @@ the_launcher_cannot_start_because_it = The launcher cannot start, because it can
 windows_powershell_did_not_start = Windows PowerShell did not start: {error}.
 powershell_failed = PowerShell failed.
 windows_names_no_screen = Windows names no screen.
+the_desktop_places_windows_itself = Your desktop places windows itself, so they stay where they are.
+the_screens_are_not_known = The screens are not known: {error}.
 
 [play]
 the_servers_answer_cannot_be_used = The server's answer cannot be used.
@@ -500,7 +504,7 @@ look_again = Look again
 [bug]
 what_happened = What happened?
 what_did_you_do = What did you do, and what went wrong?
-only_this_is_sent = Only your text, as you write it, and what you see below are sent. Login names, your Windows user name and secrets are taken out of the log.
+only_this_is_sent = Only your text, as you write it, and what you see below are sent. Login names, the user name on your PC and secrets are taken out of the log.
 send_the_log_too = Send the launcher's log and details too
 too_long = The text has {count} characters, and at most {most} can be sent.
 send = Send

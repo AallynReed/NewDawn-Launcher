@@ -358,12 +358,14 @@ the_launcher_is_not_among_windows = Windows のインストール済みアプリ
 the_shortcuts_could_not_be_removed = ショートカットを削除できませんでした：{why}
 the_launcher_is_not_in_the_menu = アプリケーションメニューにランチャーを登録できませんでした：{error}。
 the_menu_still_has_the_launcher = アプリケーションメニューからランチャーを削除できませんでした：{error}。
+remove = New Dawn Launcher を削除
 
 [kept]
 windows_could_not_keep_the_sign = Windows がサインイン情報を保存できませんでした：{error}。
 windows_could_not_forget_the_sign = Windows がサインイン情報を消去できませんでした：{error}。
 the_keyring_could_not_keep = サインイン情報を保存できませんでした。GNOME Keyring や KWallet などのパスワード保管機能が必要です：{error}。
 the_keyring_could_not_forget = パスワード保管機能からサインイン情報を消去できませんでした：{error}。
+the_keyring_could_not_be_opened = パスワード保管機能を開けませんでした：{error}。ロックを解除して、もう一度お試しください。
 
 [look]
 gb = {size} GB
@@ -390,6 +392,8 @@ the_launcher_cannot_start_because_it = {folder} に書き込めないため、�
 windows_powershell_did_not_start = Windows PowerShell が起動しませんでした：{error}。
 powershell_failed = PowerShell が失敗しました。
 windows_names_no_screen = Windows から画面の情報が得られません。
+the_desktop_places_windows_itself = デスクトップがウィンドウの配置を管理しているため、位置は変わりません。
+the_screens_are_not_known = 画面の情報を取得できません：{error}。
 
 [play]
 the_servers_answer_cannot_be_used = サーバーの返答を利用できません。
@@ -500,7 +504,7 @@ look_again = もう一度見る
 [bug]
 what_happened = 何が起きましたか？
 what_did_you_do = 何をしていて、何がうまくいきませんでしたか？
-only_this_is_sent = 送信されるのは、入力したままの文章と下に表示されている内容だけです。ログイン名、Windowsのユーザー名、秘密の情報はログから取り除かれます。
+only_this_is_sent = 送信されるのは、入力したままの文章と下に表示されている内容だけです。ログイン名、PCのユーザー名、秘密の情報はログから取り除かれます。
 send_the_log_too = ランチャーのログと詳細も送信する
 too_long = 文章は{count}文字です。送信できるのは{most}文字までです。
 send = 送信

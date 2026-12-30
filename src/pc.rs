@@ -112,21 +112,16 @@ while ($left.Count -and (Get-Date) -lt $until) {
 
 #[cfg(target_os = "linux")]
 pub use crate::linux::{is_light, reduces_motion};
-
-/// Under Wayland no program knows or picks where windows are.
 #[cfg(target_os = "linux")]
-pub fn screens() -> Result<Vec<Rectangle>, String> {
-    Ok(Vec::new())
-}
+pub use crate::x11::{arrange, arranges, screens};
 
-#[cfg(target_os = "linux")]
-pub fn arrange(_: &[u32]) -> Result<(), String> {
-    Ok(())
+#[cfg(windows)]
+pub fn arranges() -> bool {
+    true
 }
 
 /// `screen` in as many parts as there are windows, in rows that are as square as they can be.
-#[cfg(any(windows, test))]
-fn grid(windows: usize, screen: Rectangle) -> Vec<Rectangle> {
+pub fn grid(windows: usize, screen: Rectangle) -> Vec<Rectangle> {
     let columns = (1..).find(|columns| columns * columns >= windows).unwrap_or(1).max(1);
     let rows = windows.div_ceil(columns).max(1);
     let (width, height) = (screen.width / columns as f32, screen.height / rows as f32);

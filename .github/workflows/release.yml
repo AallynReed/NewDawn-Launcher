@@ -31,6 +31,7 @@ jobs:
         env:
           LIBRETRV_SERVER: ${{ vars.LIBRETRV_SERVER }}
           LIBRETRV_NETWORK: ${{ vars.LIBRETRV_NETWORK }}
+          LIBRETRV_UPDATE_KEY: ${{ vars.LIBRETRV_UPDATE_KEY }}
           RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=.
         run: |
           cargo build --release --locked

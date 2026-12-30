@@ -358,12 +358,14 @@ the_launcher_is_not_among_windows = Le launcher n'est pas parmi les applications
 the_shortcuts_could_not_be_removed = Les raccourcis n'ont pas pu être retirés : {why}
 the_launcher_is_not_in_the_menu = Le launcher n'est pas dans le menu des applications : {error}.
 the_menu_still_has_the_launcher = Le launcher n'a pas pu être retiré du menu des applications : {error}.
+remove = Supprimer New Dawn Launcher
 
 [kept]
 windows_could_not_keep_the_sign = Windows n'a pas pu garder la connexion : {error}.
 windows_could_not_forget_the_sign = Windows n'a pas pu oublier la connexion : {error}.
 the_keyring_could_not_keep = La connexion n'a pas pu être gardée. Il faut un gestionnaire de mots de passe comme GNOME Keyring ou KWallet : {error}.
 the_keyring_could_not_forget = Le gestionnaire de mots de passe n'a pas pu oublier la connexion : {error}.
+the_keyring_could_not_be_opened = Le gestionnaire de mots de passe n'a pas pu être ouvert : {error}. Déverrouillez-le et réessayez.
 
 [look]
 gb = {size} Go
@@ -390,6 +392,8 @@ the_launcher_cannot_start_because_it = Le launcher ne peut pas démarrer, car il
 windows_powershell_did_not_start = Windows PowerShell n'a pas démarré : {error}.
 powershell_failed = PowerShell a échoué.
 windows_names_no_screen = Windows n'indique aucun écran.
+the_desktop_places_windows_itself = Votre bureau place lui-même les fenêtres, elles restent donc où elles sont.
+the_screens_are_not_known = Les écrans ne sont pas connus : {error}.
 
 [play]
 the_servers_answer_cannot_be_used = La réponse du serveur est inutilisable.
@@ -500,7 +504,7 @@ look_again = Regarder de nouveau
 [bug]
 what_happened = Que s'est-il passé ?
 what_did_you_do = Que faisiez-vous, et qu'est-ce qui n'a pas marché ?
-only_this_is_sent = Seuls votre texte, tel que vous l'écrivez, et ce que vous voyez ci-dessous sont envoyés. Les noms de connexion, votre nom d'utilisateur Windows et les secrets sont retirés du journal.
+only_this_is_sent = Seuls votre texte, tel que vous l'écrivez, et ce que vous voyez ci-dessous sont envoyés. Les noms de connexion, votre nom d'utilisateur sur ce PC et les secrets sont retirés du journal.
 send_the_log_too = Envoyer aussi le journal et les détails du launcher
 too_long = Le texte a {count} caractères, et {most} au plus peuvent être envoyés.
 send = Envoyer

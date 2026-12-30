@@ -308,7 +308,7 @@ fn accounts(app: &Launcher) -> Part<'_> {
         let press = ready.then_some(Message::PlayTogether);
         plain(t!("view.play_together", together), press)
     });
-    let arrange = cfg!(windows) && app.games.len() > 1;
+    let arrange = app.games.len() > 1 && crate::pc::arranges();
     let arrange = arrange.then(|| link(t!("view.arrange_the_windows"), Message::Arrange));
     let add = match (app.takes_network(), app.knows_network()) {
         (false, _) => Some(Message::AddAccount),

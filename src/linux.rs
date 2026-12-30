@@ -6,8 +6,12 @@ use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::{Duration, SystemTime};
 
-use crate::{VERSION, log, settings};
+use rfd::{MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
+
+use crate::uninstall::{ASKED, TITLE};
+use crate::{VERSION, install, log, settings};
 
 /// The Windows that the game sees, in the launcher's own folder.
 pub const PREFIX: &str = "prefix";
@@ -166,6 +170,38 @@ pub fn open(what: &std::ffi::OsStr) -> io::Result<()> {
     Ok(())
 }
 
+/// A question or word to the player in `kdialog`, where the usual `zenity` is missing.
+fn kdialog(kind: &str, words: &str) -> Option<i32> {
+    if on_path("zenity").is_some() {
+        return None;
+    }
+    let mut dialog = Command::new(on_path("kdialog")?);
+    dialog.args(["--title", TITLE, kind, words]).status().ok()?.code()
+}
+
+pub fn say(level: MessageLevel, words: &str) {
+    eprintln!("{words}");
+    let kind = if matches!(level, MessageLevel::Error) { "--error" } else { "--msgbox" };
+    if kdialog(kind, words).is_none() {
+        MessageDialog::new().set_title(TITLE).set_description(words).set_level(level).show();
+    }
+}
+
+/// The answer to a question, none when there is none.
+pub fn yes(words: &str, may_stop: bool) -> Option<bool> {
+    let kind = if may_stop { "--warningyesnocancel" } else { "--warningyesno" };
+    if let Some(answer) = kdialog(kind, words) {
+        return [Some(true), Some(false)].get(usize::try_from(answer).ok()?).copied()?;
+    }
+    let buttons = if may_stop { MessageButtons::YesNoCancel } else { MessageButtons::YesNo };
+    let dialog = MessageDialog::new().set_title(TITLE).set_level(MessageLevel::Warning);
+    match dialog.set_description(words).set_buttons(buttons).show() {
+        MessageDialogResult::Yes => Some(true),
+        MessageDialogResult::No => Some(false),
+        _ => None,
+    }
+}
+
 /// Runs the first of `programs` that is installed; none when no one is.
 fn first(programs: &[&[&str]], path: &Path, piped: bool) -> Option<io::Result<()>> {
     let (program, arguments) =
@@ -184,13 +220,18 @@ fn first(programs: &[&[&str]], path: &Path, piped: bool) -> Option<io::Result<()
     Some(run())
 }
 
+/// Whether the launcher's window is one of Wayland's.
+pub fn is_wayland() -> bool {
+    let given = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+    given("WAYLAND_DISPLAY") || given("WAYLAND_SOCKET")
+}
+
 /// Puts the picture at `path` on the clipboard.
 pub fn copy_picture(path: &Path) -> Option<io::Result<()>> {
     let wayland: &[&str] = &["wl-copy", "--type", "image/png"];
     let x11: &[&str] = &["xclip", "-selection", "clipboard", "-target", "image/png", "-in"];
-    let is_wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
     let programs = [wayland, x11];
-    first(&programs[usize::from(!is_wayland)..], path, true)
+    first(&programs[usize::from(!is_wayland())..], path, true)
 }
 
 /// Moves `path` to the desktop's wastebasket.
@@ -208,6 +249,30 @@ fn menu() -> Option<PathBuf> {
     Some(dirs::data_dir()?.join("applications"))
 }
 
+/// Whether this program is part of a package, which is renewed and removed as one.
+pub fn is_packaged() -> bool {
+    std::env::var_os("APPIMAGE").is_some()
+        || std::env::current_exe()
+            .is_ok_and(|exe| ["/usr", "/opt", "/nix", "/app"].iter().any(|at| exe.starts_with(at)))
+}
+
+/// How long before its end a game writes what it leaves when it crashes, at the most.
+const DUMPED: Duration = Duration::from_secs(60);
+
+/// Whether the game that has run in `folder` since `since` and ended just now left what it writes
+/// when it crashes. An older one is of another game in the same folder.
+pub fn has_crashed(folder: &Path, since: SystemTime) -> bool {
+    let since = since.max(SystemTime::now() - DUMPED);
+    fs::read_dir(folder).into_iter().flatten().flatten().any(|entry| {
+        let is_dump = entry.path().extension().is_some_and(|end| end == "dmp");
+        is_dump
+            && entry
+                .metadata()
+                .and_then(|about| about.modified())
+                .is_ok_and(|modified| modified >= since)
+    })
+}
+
 /// Puts the launcher in the menu of the desktop, once for each version and place, so that an entry
 /// that the player removed stays away. A package brings an entry of its own.
 pub fn list(own: &Path) {
@@ -216,9 +281,10 @@ pub fn list(own: &Path) {
     }
     let listed = || {
         let program = program()?;
-        let packaged = ["/usr", "/opt", "/nix", "/app"].iter().any(|at| program.starts_with(at));
+        // The menu of a package is its own, but an AppImage has none.
+        let packaged = is_packaged() && std::env::var_os("APPIMAGE").is_none();
         let Some(menu) = menu().filter(|_| !packaged) else { return Ok(()) };
-        let now = format!("{VERSION}\n{}", program.display());
+        let now = format!("{VERSION}\n{}\n{}", program.display(), t!("install.remove"));
         if fs::read_to_string(own.join(LISTED)).is_ok_and(|before| before == now) {
             return Ok(());
         }
@@ -239,10 +305,12 @@ fn list_in(menu: &Path, own: &Path, program: &Path) -> io::Result<()> {
 
 fn entry(program: &Path, icon: &Path) -> String {
     let icon = icon.display().to_string().replace('\\', r"\\");
+    let program = quoted(&program.display().to_string());
     format!(
-        "[Desktop Entry]\nType=Application\nName=New Dawn Launcher\nExec={}\nIcon={icon}\n\
-         Terminal=false\nCategories=Game;\nStartupWMClass={APP}\n",
-        quoted(&program.display().to_string())
+        "[Desktop Entry]\nType=Application\nName={TITLE}\nExec={program}\nIcon={icon}\n\
+         Terminal=false\nCategories=Game;\nStartupWMClass={APP}\n\
+         Actions=remove;\n\n[Desktop Action remove]\nName={}\nExec={program} {ASKED}\n",
+        t!("install.remove")
     )
 }
 
@@ -261,10 +329,12 @@ fn quoted(path: &str) -> String {
     out + "\""
 }
 
-/// Takes the launcher out of the menu, unless the entry there starts another program.
-pub fn unlist() -> io::Result<()> {
+/// Takes the launcher out of the menu, unless the entry there starts another program than this one
+/// or the one installed in `own`.
+pub fn unlist(own: &Path) -> io::Result<()> {
     let (Some(menu), Ok(program)) = (menu(), program()) else { return Ok(()) };
-    unlist_in(&menu, &program)
+    unlist_in(&menu, &program)?;
+    unlist_in(&menu, &own.join(install::NAME))
 }
 
 fn unlist_in(menu: &Path, program: &Path) -> io::Result<()> {
@@ -348,6 +418,22 @@ mod tests {
     }
 
     #[test]
+    fn a_crash_is_known_by_what_it_leaves() {
+        let game = tempfile::tempdir().unwrap();
+        let (dump, now) = (game.path().join("libretrv-client.300.dmp"), SystemTime::now());
+        fs::write(&dump, "").unwrap();
+        let hour = Duration::from_secs(3600);
+        assert!(has_crashed(game.path(), now - hour));
+        assert!(!has_crashed(game.path(), now + hour), "an earlier game left it");
+        let set = |at| fs::File::options().write(true).open(&dump).unwrap().set_modified(at);
+        set(now - DUMPED * 2).unwrap();
+        assert!(!has_crashed(game.path(), now - hour), "another game left it a while ago");
+        set(now).unwrap();
+        fs::rename(dump, game.path().join("libretrv-client.300.txt")).unwrap();
+        assert!(!has_crashed(game.path(), now - hour));
+    }
+
+    #[test]
     fn others_cannot_read_the_launchers_folder() {
         let all = tempfile::tempdir().unwrap();
         let own = all.path().join("own");
@@ -364,6 +450,7 @@ mod tests {
         list_in(&menu, &own, program).unwrap();
         let text = fs::read_to_string(menu.join(ENTRY)).unwrap();
         assert!(text.contains("\nExec=\"/home/a b/100%%/Launcher\"\n"), "{text}");
+        assert!(text.contains("/Launcher\" --uninstall\n"), "{text}");
         assert!(own.join(ICON).is_file());
         unlist_in(&menu, Path::new("/other")).unwrap();
         assert!(menu.join(ENTRY).exists(), "it starts another program");
