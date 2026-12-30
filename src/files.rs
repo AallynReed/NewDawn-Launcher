@@ -1,7 +1,7 @@
 //! The game files: which ones a folder lacks, and fetching them. A file reaches its place only
 //! once its SHA-256 is right.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -259,8 +259,11 @@ fn write_fetched(folder: &Path, files: &Fetched) -> io::Result<()> {
     fs::rename(new, fetched_file(folder))
 }
 
+/// The folder that is New Dawn's alone, so that it is kept just as the server has it.
+const ASSETS: &str = "nd_assets";
+
 /// Removes the files of `folder` that the launcher fetched for an earlier build and that `list` no
-/// longer has. One that is not as it was fetched stays. Returns how many went.
+/// longer has. One that is not as it was fetched stays, except in [`ASSETS`]. Returns how many went.
 pub fn tidy(list: &FileList, folder: &Path) -> usize {
     if is_foreign(folder) {
         return 0;
@@ -279,6 +282,34 @@ pub fn tidy(list: &FileList, folder: &Path) -> usize {
         }
     }
     let _ = write_fetched(folder, &kept);
+    gone + mirror(list, folder)
+}
+
+/// Removes every file of [`ASSETS`] that `list` lacks, but looks only into the folders that `list`
+/// names: one that a player made stays.
+fn mirror(list: &FileList, folder: &Path) -> usize {
+    let mut files = HashSet::new();
+    let mut folders = BTreeSet::new();
+    for file in &list.files {
+        if !file.path.split('/').next().is_some_and(|first| first.eq_ignore_ascii_case(ASSETS)) {
+            continue;
+        }
+        files.insert(file.path.to_lowercase());
+        let above = file.path.rmatch_indices('/').map(|(at, _)| file.path[..at].to_lowercase());
+        folders.extend(above);
+    }
+    let mut gone = 0;
+    for at in folders {
+        let Ok(inside) = fs::read_dir(folder.join(&at)) else { continue };
+        for one in inside.flatten() {
+            let is_file = one.file_type().is_ok_and(|kind| kind.is_file());
+            let path =
+                one.file_name().into_string().map(|name| format!("{at}/{}", name.to_lowercase()));
+            if is_file && path.is_ok_and(|path| !files.contains(&path)) {
+                gone += usize::from(fs::remove_file(one.path()).is_ok());
+            }
+        }
+    }
     gone
 }
 
@@ -1356,6 +1387,37 @@ pub mod tests {
         let empty = FileList { build: "C".into(), files: Vec::new(), stamp: None };
         fs::write(game.join(OWN).join(FOREIGN), "").unwrap();
         assert_eq!(tidy(&empty, &game), 0, "another's game is left alone");
+    }
+
+    #[test]
+    fn new_dawns_folder_is_as_the_server_has_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path().join("Game");
+        let list = |paths: &[&str]| {
+            let files = paths.iter().map(|path| entry(path, b"one")).collect();
+            FileList { build: "A".into(), files, stamp: None }
+        };
+        let put = |path: &str| {
+            fs::create_dir_all(game.join(path).parent().unwrap()).unwrap();
+            fs::write(game.join(path), "x").unwrap();
+        };
+        let listed = ["nd_assets/ui/a.rml", "nd_assets/ui/Icons/\u{3c9}.png", "ui/b.swf", "c.exe"];
+        let goes = ["nd_assets/old.txt", "nd_assets/ui/old.rml", "nd_assets/ui/icons/old.png"];
+        let stays = [
+            "nd_assets/mine/x.png",
+            "nd_assets/ui/mine/x.png",
+            "mods/x.tmod",
+            "ui/x.swf",
+            "x.txt",
+            "own/x.txt",
+        ];
+        listed.iter().chain(&goes).chain(&stays).for_each(|path| put(path));
+        fs::create_dir_all(game.join(OWN)).unwrap();
+        assert_eq!(tidy(&list(&listed), &game), 3);
+        assert!(goes.iter().all(|path| !game.join(path).exists()));
+        assert!(listed.iter().chain(&stays).all(|path| game.join(path).exists()));
+
+        assert_eq!(tidy(&list(&["c.exe"]), &game), 0, "a list without the folder");
     }
 
     #[test]
