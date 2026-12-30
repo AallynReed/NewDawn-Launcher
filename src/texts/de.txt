@@ -97,6 +97,7 @@ make_the_account_on_the_website = Erstelle dein Konto auf der Website, die sich 
 powered_by_libretrv = Läuft mit LibreTRV
 the_open_source_server = Der freie, quelloffene Server, auf dem New Dawn aufbaut.
 source_code = Quellcode
+as_the_system = Wie das System
 
 [account]
 the_servers_answer_cannot_be_used = Die Antwort des Servers ist nicht brauchbar. Versuche es später noch einmal.
@@ -355,10 +356,14 @@ cannot_be_written = {path} ist nicht beschreibbar: {error}.
 [install]
 the_launcher_is_not_among_windows = Der Launcher steht nicht unter den installierten Apps von Windows: {error}.
 the_shortcuts_could_not_be_removed = Die Verknüpfungen konnten nicht entfernt werden: {why}
+the_launcher_is_not_in_the_menu = Der Launcher steht nicht im Anwendungsmenü: {error}.
+the_menu_still_has_the_launcher = Der Launcher konnte nicht aus dem Anwendungsmenü entfernt werden: {error}.
 
 [kept]
 windows_could_not_keep_the_sign = Windows konnte die Anmeldung nicht behalten: {error}.
 windows_could_not_forget_the_sign = Windows konnte die Anmeldung nicht vergessen: {error}.
+the_keyring_could_not_keep = Die Anmeldung konnte nicht behalten werden. Dafür braucht es einen Passwortspeicher wie GNOME Keyring oder KWallet: {error}.
+the_keyring_could_not_forget = Der Passwortspeicher konnte die Anmeldung nicht vergessen: {error}.
 
 [look]
 gb = {size} GB
@@ -392,6 +397,7 @@ the_server_refused_the_sign_in = Der Server hat die Anmeldung abgelehnt.
 the_server_could_not_sign_you = Der Server konnte dich nicht anmelden. Versuche es später noch einmal.
 is_missing_in = {exe} fehlt in {folder}.
 the_game_could_not_be_started = Das Spiel konnte nicht gestartet werden: {error}.
+umu_or_wine_is_missing = Das Spiel braucht unter Linux umu-launcher oder Wine. Installiere umu-launcher und versuche es noch einmal.
 
 [rules]
 it_has_too_much_inside = es ist zu viel darin
@@ -434,6 +440,9 @@ this_file_cannot_be_read = Diese Datei ist nicht lesbar.
 copy = Kopieren
 show_in_folder = Im Ordner zeigen
 delete = Löschen
+nothing_opens_it = Es konnte nicht geöffnet werden: {error}.
+copying_needs = installiere wl-clipboard oder xclip
+deleting_needs = installiere gio oder trash-cli
 
 [uninstall]
 remove_the_launcher_in_windows_settings = Entferne den Launcher in den Windows-Einstellungen unter Apps, Installierte Apps.
@@ -450,6 +459,7 @@ what_the_launcher_did_not_put = Was der Launcher nicht in {folder} gelegt hat, i
 could_not_be_removed = {path} konnte nicht entfernt werden: {error}.
 windows_list_of_apps_could_not = Die Liste der Apps von Windows konnte nicht geändert werden: {error}.
 links_could_not_be_removed = Der Launcher konnte das Öffnen von libretrv:-Links nicht beenden: {error}.
+you_can_delete_the_program = Der Launcher ist entfernt. Du kannst jetzt auch sein Programm löschen: {path}.
 
 [update]
 the_update_is_not_signed_by = Das Update ist nicht von den Machern des Launchers signiert.

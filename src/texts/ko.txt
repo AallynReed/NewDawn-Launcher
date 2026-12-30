@@ -97,6 +97,7 @@ make_the_account_on_the_website = 열린 웹사이트에서 계정을 만든 다
 powered_by_libretrv = LibreTRV로 작동합니다
 the_open_source_server = New Dawn의 기반이 되는 무료 오픈 소스 서버입니다.
 source_code = 소스 코드
+as_the_system = 시스템 설정대로
 
 [account]
 the_servers_answer_cannot_be_used = 서버의 응답을 사용할 수 없습니다. 나중에 다시 시도하세요.
@@ -355,10 +356,14 @@ cannot_be_written = {path}에 쓸 수 없습니다: {error}.
 [install]
 the_launcher_is_not_among_windows = 런처를 Windows의 설치된 앱에 등록하지 못했습니다: {error}.
 the_shortcuts_could_not_be_removed = 바로 가기를 제거하지 못했습니다: {why}
+the_launcher_is_not_in_the_menu = 런처를 프로그램 메뉴에 등록하지 못했습니다: {error}.
+the_menu_still_has_the_launcher = 런처를 프로그램 메뉴에서 제거하지 못했습니다: {error}.
 
 [kept]
 windows_could_not_keep_the_sign = Windows가 로그인 정보를 저장하지 못했습니다: {error}.
 windows_could_not_forget_the_sign = Windows가 로그인 정보를 지우지 못했습니다: {error}.
+the_keyring_could_not_keep = 로그인 정보를 저장하지 못했습니다. GNOME Keyring이나 KWallet 같은 암호 저장소가 필요합니다: {error}.
+the_keyring_could_not_forget = 암호 저장소에서 로그인 정보를 지우지 못했습니다: {error}.
 
 [look]
 gb = {size}GB
@@ -392,6 +397,7 @@ the_server_refused_the_sign_in = 서버가 로그인을 거부했습니다.
 the_server_could_not_sign_you = 서버가 로그인을 처리하지 못했습니다. 나중에 다시 시도하세요.
 is_missing_in = {folder}에 {exe}이(가) 없습니다.
 the_game_could_not_be_started = 게임을 시작하지 못했습니다: {error}.
+umu_or_wine_is_missing = Linux에서 게임을 실행하려면 umu-launcher나 Wine이 필요합니다. umu-launcher를 설치한 뒤 다시 시도하세요.
 
 [rules]
 it_has_too_much_inside = 안에 내용이 너무 많습니다
@@ -434,6 +440,9 @@ this_file_cannot_be_read = 이 파일을 읽을 수 없습니다.
 copy = 복사
 show_in_folder = 폴더에서 보기
 delete = 삭제
+nothing_opens_it = 열지 못했습니다: {error}.
+copying_needs = wl-clipboard나 xclip을 설치하세요
+deleting_needs = gio나 trash-cli를 설치하세요
 
 [uninstall]
 remove_the_launcher_in_windows_settings = Windows 설정의 앱, 설치된 앱에서 런처를 제거하세요.
@@ -450,6 +459,7 @@ what_the_launcher_did_not_put = {folder}에서 런처가 넣지 않은 것은 �
 could_not_be_removed = {path}을(를) 제거하지 못했습니다: {error}.
 windows_list_of_apps_could_not = Windows의 앱 목록을 바꾸지 못했습니다: {error}.
 links_could_not_be_removed = 런처가 libretrv: 링크 열기를 그만두지 못했습니다: {error}.
+you_can_delete_the_program = 런처를 제거했습니다. 이제 프로그램 파일도 삭제할 수 있습니다: {path}.
 
 [update]
 the_update_is_not_signed_by = 이 업데이트에는 런처 제작자의 서명이 없습니다.

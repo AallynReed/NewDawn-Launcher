@@ -3,6 +3,7 @@
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
+#[cfg(windows)]
 use std::process::Command;
 use std::sync::Mutex;
 
@@ -12,10 +13,14 @@ use iced::widget::{button, center};
 use iced::{Alignment, ContentFit, Length, Task};
 
 use crate::app::{self, Launcher, work};
+use crate::files;
 use crate::keys::reach;
 use crate::look::{self, words};
+#[cfg(windows)]
+use crate::pc;
+#[cfg(not(windows))]
+use crate::settings;
 use crate::view::{Part, link};
-use crate::{files, pc};
 
 /// How many are shown at first, and with each "Show more".
 const PAGE: usize = 24;
@@ -67,7 +72,10 @@ fn send(message: Message) -> app::Message {
 /// Where the game saves them, and where it did before 2026.12.25: in the user's documents,
 /// wherever Windows has them.
 fn folders() -> Vec<PathBuf> {
+    #[cfg(windows)]
     let documents = dirs::document_dir();
+    #[cfg(not(windows))]
+    let documents = Some(crate::linux::user_folder(&settings::own_folder()).join("Documents"));
     documents.iter().flat_map(|at| ["New Dawn", "Trove"].map(|name| at.join(name))).collect()
 }
 
@@ -128,6 +136,7 @@ fn small(paths: &[PathBuf]) -> Vec<(PathBuf, Option<Handle>)> {
 }
 
 /// Makes `$data`: the picture itself, and its file for programs that take files.
+#[cfg(windows)]
 const DATA: &str = "$ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $data = New-Object System.Windows.Forms.DataObject
@@ -136,19 +145,67 @@ $files = New-Object System.Collections.Specialized.StringCollection
 [void]$files.Add($env:TRV_PICTURE)
 $data.SetFileDropList($files)
 ";
+#[cfg(windows)]
 const COPY: &str = "[Windows.Forms.Clipboard]::SetDataObject($data, $true, 10, 100)";
 
 /// Windows asks first where there is no recycle bin.
+#[cfg(windows)]
 const RECYCLE: &str = "$ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName Microsoft.VisualBasic
 [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($env:TRV_PICTURE, 'AllDialogs', 'SendToRecycleBin', 'DoNothing')";
 
+#[cfg(windows)]
 fn with(path: &Path, script: &str) -> Result<String, String> {
     pc::powershell(script, &[("TRV_PICTURE", path.as_os_str())])
 }
 
+#[cfg(windows)]
+fn copy(path: &Path) -> Result<(), String> {
+    with(path, &format!("{DATA}{COPY}")).map(drop)
+}
+
+#[cfg(windows)]
+fn recycle(path: &Path) -> Result<(), String> {
+    with(path, RECYCLE).map(drop)
+}
+
+#[cfg(not(windows))]
+fn copy(path: &Path) -> Result<(), String> {
+    let done = crate::linux::copy_picture(path).ok_or(t!("shots.copying_needs"))?;
+    done.map_err(|error| error.to_string())
+}
+
+#[cfg(not(windows))]
+fn recycle(path: &Path) -> Result<(), String> {
+    let done = crate::linux::trash(path).ok_or(t!("shots.deleting_needs"))?;
+    done.map_err(|error| error.to_string())
+}
+
+/// Opens a file or folder.
+pub fn open(path: &Path) -> Result<(), String> {
+    explorer(&[path.as_os_str()])
+}
+
+/// Opens the folder of `path`, with it picked where the PC can do that.
+#[cfg(windows)]
+fn reveal(path: &Path) -> Result<(), String> {
+    explorer(&[OsStr::new("/select,"), path.as_os_str()])
+}
+
+#[cfg(not(windows))]
+fn reveal(path: &Path) -> Result<(), String> {
+    open(path.parent().unwrap_or(path))
+}
+
+#[cfg(not(windows))]
+fn explorer(what: &[&OsStr]) -> Result<(), String> {
+    let mut opened = what.iter().map(|what| crate::linux::open(what));
+    opened.try_for_each(|done| done.map_err(|error| t!("shots.nothing_opens_it", error)))
+}
+
 /// Hands `arguments` to Windows' Explorer.
-pub fn explorer(arguments: &[&OsStr]) -> Result<(), String> {
+#[cfg(windows)]
+fn explorer(arguments: &[&OsStr]) -> Result<(), String> {
     let started = Command::new("explorer.exe").args(arguments).spawn();
     started.map(drop).map_err(|error| t!("shots.explorer_did_not_start", error))
 }
@@ -205,13 +262,10 @@ impl Shots {
                     }
                 }
             }
-            Message::Open(path) => self.trouble = explorer(&[path.as_os_str()]).err(),
-            Message::Folder(path) => {
-                self.trouble = explorer(&[OsStr::new("/select,"), path.as_os_str()]).err();
-            }
+            Message::Open(path) => self.trouble = open(&path).err(),
+            Message::Folder(path) => self.trouble = reveal(&path).err(),
             Message::Copy(path) => {
-                let copy = move || with(&path, &format!("{DATA}{COPY}")).map(drop);
-                return work(move || send(Message::Copied(copy())));
+                return work(move || send(Message::Copied(copy(&path))));
             }
             Message::Copied(Ok(())) => {
                 self.said = Some(t!("shots.the_screenshot_is_copied").into())
@@ -221,7 +275,7 @@ impl Shots {
             }
             Message::Delete(path) => {
                 return work(move || {
-                    let done = with(&path, RECYCLE).map(drop);
+                    let done = recycle(&path);
                     send(Message::Deleted(path, done))
                 });
             }
@@ -379,6 +433,7 @@ pub mod tests {
         assert_eq!((shots.all.len(), shots.shown), (28, 28));
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_copy_holds_the_picture_and_its_file() {
         let folder = tempfile::tempdir().unwrap();
@@ -389,6 +444,7 @@ pub mod tests {
         assert!(with(&folder.path().join("none.png"), &ask).is_err());
     }
 
+    #[cfg(windows)]
     #[test]
     #[ignore = "leaves a file in the recycle bin"]
     fn a_deleted_one_is_in_the_recycle_bin() {

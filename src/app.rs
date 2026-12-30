@@ -61,7 +61,7 @@ pub fn run() -> iced::Result {
         .subscription(Launcher::subscription)
         .default_font(look::FONT)
         .window(window);
-    look::FONTS.into_iter().fold(app, |app, font| app.font(font)).run()
+    look::FONTS.iter().fold(app, |app, font| app.font(*font)).run()
 }
 
 const FIRST_PLACE: settings::Place =
@@ -85,6 +85,11 @@ fn first_window(settings: &Settings) -> window::Settings {
         maximized: place.is_some_and(|place| place.maximized),
         exit_on_close_request: false,
         icon: look::icon(),
+        #[cfg(target_os = "linux")]
+        platform_specific: window::settings::PlatformSpecific {
+            application_id: crate::linux::APP.into(),
+            ..Default::default()
+        },
         ..window::Settings::default()
     }
 }
@@ -1614,8 +1619,9 @@ impl Launcher {
         let server = self.info.as_ref().and_then(|info| info.version.as_deref());
         let server = server.unwrap_or("unknown");
         format!(
-            "New Dawn Launcher {VERSION}\nWindows: {windows} ({kernel})\nLanguage: {}\nServer: {server}\nGame build: {build}, {state}\n\
+            "New Dawn Launcher {VERSION}\n{}: {windows} ({kernel})\nLanguage: {}\nServer: {server}\nGame build: {build}, {state}\n\
              Folder: {}\nMods: {} on, {off} off, {own} accounts with mods of their own\n",
+            if cfg!(windows) { "Windows" } else { "System" },
             texts::language().name(),
             game.display(),
             mods.len() - off,
@@ -2355,6 +2361,14 @@ impl Launcher {
 
     fn tick(&mut self) -> Task<Message> {
         self.measure();
+        #[cfg(not(windows))]
+        {
+            let away = self.away.values_mut().flat_map(|away| &mut away.games);
+            let games = self.games.iter_mut().chain(away);
+            if games.filter_map(|game| game.finds_itself().then_some(())).count() > 0 {
+                self.remember();
+            }
+        }
         let mut gone = 0;
         for away in self.away.values_mut() {
             gone += away.games.extract_if(.., |game| !game.runs()).count();
@@ -2470,7 +2484,10 @@ fn ticks(every: u64) -> impl iced::futures::Stream<Item = ()> {
 /// Opens `url` in the browser.
 pub fn open(url: &str) {
     if server::secure(url).is_ok() && !cfg!(test) {
+        #[cfg(windows)]
         let _ = std::process::Command::new("explorer.exe").arg(url).spawn();
+        #[cfg(not(windows))]
+        let _ = crate::linux::open(url.as_ref());
     }
 }
 
@@ -2507,7 +2524,7 @@ pub mod tests {
         let window: Simulator<Message> = Simulator::with_size(
             iced::Settings {
                 default_font: look::FONT,
-                fonts: look::FONTS.map(Into::into).to_vec(),
+                fonts: look::FONTS.iter().map(|font| (*font).into()).collect(),
                 ..iced::Settings::default()
             },
             Size::new(1000.0, if launcher.settings_open { 800.0 } else { 640.0 }),
@@ -2550,12 +2567,13 @@ pub mod tests {
         assert_eq!(settings::language(own.path()), Some(Language::German));
         press(&mut launcher, "Schließen", "language-de");
         press(&mut launcher, "Einstellungen", "language-main");
-        press(&mut launcher, "Wie Windows", "language-windows");
+        let system = if cfg!(windows) { "Wie Windows" } else { "Wie das System" };
+        press(&mut launcher, system, "language-windows");
         assert_eq!(launcher.settings.shade, Shade::Windows, "the first of two is the colours");
         let _ = launcher.update(Message::Language(None));
         assert_eq!(
             (settings::language(own.path()), texts::language()),
-            (None, Language::of_windows())
+            (None, Language::of_system())
         );
     }
 
@@ -3157,6 +3175,11 @@ pub mod tests {
         }
     }
 
+    fn any_program() -> PathBuf {
+        let system = std::env::var_os("SystemRoot").map(PathBuf::from);
+        system.map_or_else(|| "/bin/true".into(), |system| system.join("System32/where.exe"))
+    }
+
     #[test]
     fn picked_accounts_start_together() {
         let own = tempfile::tempdir().unwrap();
@@ -3169,10 +3192,9 @@ pub mod tests {
         }
         assert_eq!(launcher.together(), ["anna", "bert"]);
         // Any program does that takes the game's arguments and ends.
-        let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap());
         let exe = launcher.folder().join(play::EXE);
         std::fs::remove_file(&exe).unwrap();
-        std::fs::copy(system.join("System32/where.exe"), &exe).unwrap();
+        std::fs::copy(any_program(), &exe).unwrap();
         press(&mut launcher, "Play 2 together", "together");
         let names: Vec<&str> = launcher.games.iter().map(|game| game.name.as_str()).collect();
         assert_eq!(names, ["anna", "bert"]);
@@ -3207,10 +3229,9 @@ pub mod tests {
         for name in ["anna", "bert"] {
             signed_in(&mut launcher, name);
         }
-        let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap());
         let exe = launcher.folder().join(play::EXE);
         std::fs::remove_file(&exe).unwrap();
-        std::fs::copy(system.join("System32/where.exe"), &exe).unwrap();
+        std::fs::copy(any_program(), &exe).unwrap();
         let rules = r#"[{"name": "Bright Hat", "why": "It hides players.", "path": "ui/a"}]"#;
         launcher.info.as_mut().unwrap().banned_mods = serde_json::from_str(rules).unwrap();
         let folder = launcher.folder();

@@ -285,6 +285,33 @@ pub fn tidy(list: &FileList, folder: &Path) -> usize {
     gone + mirror(list, folder)
 }
 
+/// Where the file `path` of the game is in `folder`.
+#[cfg(windows)]
+fn spelled(folder: &Path, path: &str) -> PathBuf {
+    folder.join(path)
+}
+
+/// The same where capital letters count: one that is there under another spelling is the file that
+/// is meant, as it is for the game. Two of them would leave it to chance which one the game reads.
+#[cfg(not(windows))]
+fn spelled(folder: &Path, path: &str) -> PathBuf {
+    let mut at = folder.to_owned();
+    for part in path.split('/') {
+        let exact = at.join(part);
+        let same = |name: &std::ffi::OsString| {
+            name.to_str().is_some_and(|name| name.to_lowercase() == part.to_lowercase())
+        };
+        at = if exact.exists() {
+            exact
+        } else {
+            let names =
+                fs::read_dir(&at).into_iter().flatten().flatten().map(|one| one.file_name());
+            names.into_iter().find(same).map_or(exact, |name| at.join(name))
+        };
+    }
+    at
+}
+
 /// Removes every file of [`ASSETS`] that `list` lacks, but looks only into the folders that `list`
 /// names: one that a player made stays.
 fn mirror(list: &FileList, folder: &Path) -> usize {
@@ -300,7 +327,7 @@ fn mirror(list: &FileList, folder: &Path) -> usize {
     }
     let mut gone = 0;
     for at in folders {
-        let Ok(inside) = fs::read_dir(folder.join(&at)) else { continue };
+        let Ok(inside) = fs::read_dir(spelled(folder, &at)) else { continue };
         for one in inside.flatten() {
             let is_file = one.file_type().is_ok_and(|kind| kind.is_file());
             let path =
@@ -318,14 +345,13 @@ fn mirror(list: &FileList, folder: &Path) -> usize {
 pub fn remove_fetched(folder: &Path, path: &str, sha256: &str) -> io::Result<bool> {
     let first = path.split('/').next().unwrap_or_default();
     let players = ["mods", "accounts", "trove.cfg"].contains(&first.to_lowercase().as_str());
-    let at = folder.join(path);
+    let at = spelled(folder, path);
     if players || !inside(path) || !at.is_file() || hash_of(&at)? != sha256 {
         return Ok(false);
     }
     fs::remove_file(&at)?;
-    let above = Path::new(path).ancestors().skip(1).filter(|part| !part.as_os_str().is_empty());
-    for part in above {
-        if fs::remove_dir(folder.join(part)).is_err() {
+    for above in at.ancestors().skip(1).take_while(|above| *above != folder) {
+        if fs::remove_dir(above).is_err() {
             break;
         }
     }
@@ -457,7 +483,7 @@ pub fn missing<'a>(
         if progress.stopped() {
             return Err(STOPPED.to_owned());
         }
-        let at = folder.join(&file.path);
+        let at = spelled(folder, &file.path);
         let found = seen(&at, &file.sha256);
         let right = match &found {
             None => false,
@@ -548,7 +574,7 @@ pub fn fetch(
         lock(&progress.file).clone_from(&group[0].path);
         download(agent, base, group[0], &part, progress)?;
         for (place, file) in group.iter().enumerate() {
-            let to = folder.join(&file.path);
+            let to = spelled(folder, &file.path);
             put(&part, &to, place + 1 == group.len()).map_err(|error| cannot_write(&to, &error))?;
             if !file.changes {
                 lock(&ours).insert(file.path.clone(), file.sha256.clone());
@@ -1344,6 +1370,20 @@ pub mod tests {
         assert!(is_foreign(&other));
         check(&other).unwrap();
         assert!(is_foreign(&other), "a check does not make it the launcher's");
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_file_is_found_however_it_is_spelled() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("UI/Old")).unwrap();
+        fs::write(dir.path().join("UI/Old/A.swf"), "a").unwrap();
+        let at =
+            |path: &str| spelled(dir.path(), path).strip_prefix(dir.path()).unwrap().to_owned();
+        assert_eq!(at("ui/old/a.SWF"), Path::new("UI/Old/A.swf"));
+        assert_eq!(at("ui/new/B.swf"), Path::new("UI/new/B.swf"));
+        fs::write(dir.path().join("UI/Old/a.swf"), "a").unwrap();
+        assert_eq!(at("ui/old/a.swf"), Path::new("UI/Old/a.swf"), "the very one goes first");
     }
 
     #[test]

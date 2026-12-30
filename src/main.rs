@@ -14,9 +14,12 @@ mod discord;
 mod explorer;
 mod files;
 mod home;
+#[cfg(windows)]
 mod install;
 mod kept;
 mod keys;
+#[cfg(target_os = "linux")]
+mod linux;
 mod log;
 mod look;
 mod mods;
@@ -48,8 +51,16 @@ fn main() -> iced::Result {
         uninstall::run();
         return Ok(());
     }
+    #[cfg(windows)]
     if install::settle() {
         return Ok(());
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Err(error) = linux::keep_private(&own) {
+            log::Log::new(&own).error(&error.to_string(), &[]);
+        }
+        linux::list(&own);
     }
     let updated = update::just_updated();
     let wait = std::time::Duration::from_secs(if updated { 15 } else { 0 });

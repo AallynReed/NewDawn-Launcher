@@ -408,7 +408,7 @@ impl Explorer {
                     progress.stop.store(true, Ordering::Relaxed);
                 }
             }
-            Message::Folder(folder) => self.trouble = shots::explorer(&[folder.as_os_str()]).err(),
+            Message::Folder(folder) => self.trouble = shots::open(&folder).err(),
         }
         Task::none()
     }

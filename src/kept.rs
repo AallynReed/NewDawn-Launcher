@@ -1,5 +1,5 @@
-//! The token of a kept sign-in, in Windows' Credential Manager: encrypted for the Windows user,
-//! one per account.
+//! The token of a kept sign-in, in Windows' Credential Manager or the desktop's Secret Service:
+//! encrypted for the user, one per account.
 
 use std::sync::{Mutex, PoisonError};
 
@@ -26,7 +26,10 @@ pub fn load(server: &str, name: &str) -> Option<Zeroizing<String>> {
 
 pub fn save(server: &str, name: &str, token: &str) -> Result<(), String> {
     let saved = with(server, name, |entry| entry.set_password(token));
-    saved.map_err(|error| t!("kept.windows_could_not_keep_the_sign", error))
+    #[cfg(windows)]
+    return saved.map_err(|error| t!("kept.windows_could_not_keep_the_sign", error));
+    #[cfg(not(windows))]
+    saved.map_err(|error| t!("kept.the_keyring_could_not_keep", error))
 }
 
 /// Moves the one sign-in that older launchers kept for a server to its account, `name`.
@@ -47,7 +50,10 @@ pub fn carry(from: &str, to: &str, name: &str) {
 pub fn forget(server: &str, name: &str) -> Result<(), String> {
     match with(server, name, |entry| entry.delete_credential()) {
         Ok(()) | Err(Error::NoEntry) => Ok(()),
+        #[cfg(windows)]
         Err(error) => Err(t!("kept.windows_could_not_forget_the_sign", error)),
+        #[cfg(not(windows))]
+        Err(error) => Err(t!("kept.the_keyring_could_not_forget", error)),
     }
 }
 
@@ -90,7 +96,7 @@ mod tests {
 
     #[test]
     fn an_older_sign_in_moves_to_its_account() {
-        let server = format!("https://test-old-{}.invalid", std::process::id());
+        let server = format!("https://test-older-{}.invalid", std::process::id());
         save(&server, "", "one").unwrap();
         assert!(!adopt(&server, ""));
         assert!(adopt(&server, "a") && !adopt(&server, "a"));

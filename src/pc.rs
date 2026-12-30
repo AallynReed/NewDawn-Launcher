@@ -1,16 +1,22 @@
-//! What the launcher asks of Windows: its colours and motion, its screens, and small jobs that
-//! PowerShell does.
+//! What the launcher asks of the PC: its colours and motion, its screens, and on Windows small jobs
+//! that PowerShell does.
 
+#[cfg(windows)]
 use std::os::windows::process::CommandExt;
+#[cfg(windows)]
 use std::process::Command;
 
 use iced::{Point, Rectangle, Size};
+#[cfg(windows)]
 use winreg::RegKey;
+#[cfg(windows)]
 use winreg::enums::HKEY_CURRENT_USER;
 
+#[cfg(windows)]
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// Runs `script` with `given` in its environment, and returns what it wrote.
+#[cfg(windows)]
 pub fn powershell(script: &str, given: &[(&str, &std::ffi::OsStr)]) -> Result<String, String> {
     let answer = Command::new("powershell.exe")
         .args(["-NoProfile", "-NonInteractive", "-STA", "-Command", script])
@@ -26,6 +32,7 @@ pub fn powershell(script: &str, given: &[(&str, &std::ffi::OsStr)]) -> Result<St
 }
 
 /// Whether Windows shows apps in light colours.
+#[cfg(windows)]
 pub fn is_light() -> bool {
     let place = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
     let light = RegKey::predef(HKEY_CURRENT_USER)
@@ -35,6 +42,7 @@ pub fn is_light() -> bool {
 }
 
 /// Whether "Animation effects" is off in Windows' settings.
+#[cfg(windows)]
 pub fn reduces_motion() -> bool {
     let mask = RegKey::predef(HKEY_CURRENT_USER)
         .open_subkey(r"Control Panel\Desktop")
@@ -43,11 +51,13 @@ pub fn reduces_motion() -> bool {
 }
 
 /// Bit 33 of the mask is `SPI_GETCLIENTAREAANIMATION`.
+#[cfg(windows)]
 fn animates(mask: &[u8]) -> bool {
     mask.get(4).is_none_or(|byte| byte & 0b10 != 0)
 }
 
 /// The parts of the screens that windows may use, the first screen's first.
+#[cfg(windows)]
 pub fn screens() -> Result<Vec<Rectangle>, String> {
     let said = powershell(
         "Add-Type -AssemblyName System.Windows.Forms
@@ -60,6 +70,7 @@ pub fn screens() -> Result<Vec<Rectangle>, String> {
     Ok(said.lines().filter_map(screen).collect())
 }
 
+#[cfg(any(windows, test))]
 fn screen(line: &str) -> Option<Rectangle> {
     let numbers: Vec<f32> = line.split_whitespace().map_while(|part| part.parse().ok()).collect();
     let [x, y, width, height] = numbers.try_into().ok()?;
@@ -68,6 +79,7 @@ fn screen(line: &str) -> Option<Rectangle> {
 
 /// Gives the first window of each of the programs `ids` its part of the first screen, and waits a
 /// minute for the ones that have none yet. Windows are only moved, never brought to the front.
+#[cfg(windows)]
 pub fn arrange(ids: &[u32]) -> Result<(), String> {
     let screen = *screens()?.first().ok_or(t!("pc.windows_names_no_screen"))?;
     let windows = ids.iter().zip(grid(ids.len(), screen));
@@ -77,6 +89,7 @@ pub fn arrange(ids: &[u32]) -> Result<(), String> {
     powershell(ARRANGE, &[("TRV_WINDOWS", places.as_ref())]).map(drop)
 }
 
+#[cfg(windows)]
 const ARRANGE: &str = r#"$ErrorActionPreference = 'Stop'
 Add-Type -Namespace Trv -Name Win -MemberDefinition '
 [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr window, int how);
@@ -97,7 +110,22 @@ while ($left.Count -and (Get-Date) -lt $until) {
   if ($left.Count) { Start-Sleep -Milliseconds 500 }
 }"#;
 
+#[cfg(target_os = "linux")]
+pub use crate::linux::{is_light, reduces_motion};
+
+/// Under Wayland no program knows or picks where windows are.
+#[cfg(target_os = "linux")]
+pub fn screens() -> Result<Vec<Rectangle>, String> {
+    Ok(Vec::new())
+}
+
+#[cfg(target_os = "linux")]
+pub fn arrange(_: &[u32]) -> Result<(), String> {
+    Ok(())
+}
+
 /// `screen` in as many parts as there are windows, in rows that are as square as they can be.
+#[cfg(any(windows, test))]
 fn grid(windows: usize, screen: Rectangle) -> Vec<Rectangle> {
     let columns = (1..).find(|columns| columns * columns >= windows).unwrap_or(1).max(1);
     let rows = windows.div_ceil(columns).max(1);
@@ -160,6 +188,7 @@ mod tests {
         assert!(grid(0).is_empty());
     }
 
+    #[cfg(windows)]
     #[test]
     #[ignore = "opens two small windows for a moment"]
     fn windows_are_arranged() {
@@ -195,6 +224,7 @@ foreach ($n in 1..150) {
         }
     }
 
+    #[cfg(windows)]
     #[test]
     fn windows_answers() {
         assert!(screens().unwrap().iter().all(|screen| screen.width > 100.0));

@@ -19,6 +19,9 @@ fn own_settings() -> Option<PathBuf> {
     if !OWN_CLIENT.load(Ordering::Relaxed) {
         return None;
     }
+    #[cfg(not(windows))]
+    let file = crate::linux::client_settings();
+    #[cfg(windows)]
     let file = PathBuf::from(std::env::var_os("APPDATA")?).join("NewDawn").join("NewDawn.cfg");
     file.is_file().then_some(file)
 }

@@ -1,25 +1,34 @@
-//! The launcher among Windows' installed apps, and its way out: it asks once and removes only what
+//! The launcher among Windows' installed apps, and its way out on every system: it asks once and removes only what
 //! the launcher made.
 
 use std::fs;
 use std::io;
+#[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
+#[cfg(windows)]
 use std::process::Command;
 use std::time::Duration;
 
 use rfd::{MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
+#[cfg(windows)]
 use winreg::RegKey;
+#[cfg(windows)]
 use winreg::enums::HKEY_CURRENT_USER;
 
 use crate::files::{self, Made, OWN};
+#[cfg(target_os = "linux")]
+use crate::linux;
 use crate::settings::{self, Settings};
-use crate::{VERSION, apart, install, kept, moving, one, pc, play};
+#[cfg(windows)]
+use crate::{VERSION, install, pc};
+use crate::{apart, kept, moving, one, play};
 
 const ASKED: &str = "--uninstall";
 const TITLE: &str = "New Dawn Launcher";
 
 /// Where Windows lists the apps of this user alone, which needs no admin rights.
+#[cfg(windows)]
 const APPS: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\LibreTRV Launcher";
 
 pub fn asked() -> bool {
@@ -27,10 +36,12 @@ pub fn asked() -> bool {
 }
 
 /// Puts the installed launcher, `home`, in Windows' list of apps.
+#[cfg(windows)]
 pub fn list(home: &Path) -> io::Result<()> {
     list_at(APPS, home)
 }
 
+#[cfg(windows)]
 fn list_at(key: &str, home: &Path) -> io::Result<()> {
     let (key, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(key)?;
     let exe = home.display().to_string();
@@ -51,6 +62,7 @@ pub fn run() {
         MessageDialog::new().set_title(TITLE).set_description(words).set_level(level).show();
     };
     // Only the installed one: another copy would remove an install that it is not.
+    #[cfg(windows)]
     if !install::is_home() {
         return say(MessageLevel::Info, t!("uninstall.remove_the_launcher_in_windows_settings"));
     }
@@ -67,12 +79,24 @@ pub fn run() {
     let settings = Settings::load(&own);
     let Some(with_game) = ask(&settings, &own) else { return };
     drop(lock);
+    #[cfg(windows)]
     let out = Out { own: &own, key: APPS, links: LINKS, places: install::PLACES };
+    #[cfg(not(windows))]
+    let out = Out { own: &own };
     match out.remove(&settings, with_game) {
         Ok(None) => {}
         Ok(Some(left)) => say(MessageLevel::Info, &left),
         Err(why) => return say(MessageLevel::Error, &why),
     }
+    #[cfg(not(windows))]
+    if let Ok(program) = linux::program() {
+        // It may be part of a package, so the player removes it.
+        say(
+            MessageLevel::Info,
+            &t!("uninstall.you_can_delete_the_program", path = program.display()),
+        );
+    }
+    #[cfg(windows)]
     if let Err(error) = out.end(std::process::id()) {
         let exe = own.join(install::NAME);
         let why = t!("uninstall.is_still_there_you_can_delete", path = exe.display(), error);
@@ -119,14 +143,18 @@ fn what_goes(settings: &Settings, own: &Path, game: &Path) -> Option<String> {
 }
 
 /// Where Windows keeps which program opens `libretrv:` links, for this user alone.
+#[cfg(windows)]
 pub const LINKS: &str = r"Software\Classes\libretrv";
+#[cfg(windows)]
 const OPENS: &str = r"shell\open\command";
 
+#[cfg(windows)]
 fn opener(home: &Path) -> String {
     format!("\"{}\" --link \"%1\"", home.display())
 }
 
 /// Ends that the launcher `home` opens the links of `class`, unless another program has them.
+#[cfg(windows)]
 pub fn end_links(class: &str, home: &Path) -> io::Result<()> {
     let user = RegKey::predef(HKEY_CURRENT_USER);
     let opens = user.open_subkey(format!(r"{class}\{OPENS}"));
@@ -137,11 +165,20 @@ pub fn end_links(class: &str, home: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Without a keyring nothing was kept, which is no reason to stay.
+fn forget(server: &str, name: &str) -> Result<(), String> {
+    let done = kept::forget(server, name);
+    if cfg!(windows) { done } else { Ok(()) }
+}
+
 /// What is removed besides the game.
 struct Out<'a> {
     own: &'a Path,
+    #[cfg(windows)]
     key: &'a str,
+    #[cfg(windows)]
     links: &'a str,
+    #[cfg(windows)]
     places: &'a str,
 }
 
@@ -166,14 +203,16 @@ impl Out<'_> {
         }
         let left = (!left.is_empty()).then(|| left.join("\n"));
         for account in &settings.accounts {
-            kept::forget(&account.server, &account.name)?;
-            kept::forget(&account.server, "")?;
+            forget(&account.server, &account.name)?;
+            forget(&account.server, "")?;
         }
         crate::network::forget_all(settings);
         for server in settings.server.iter().chain(settings.added.iter().map(|one| &one.address)) {
-            kept::forget(server, "")?;
+            forget(server, "")?;
         }
+        #[cfg(windows)]
         install::remove_shortcuts(&own.join(install::NAME), self.places)?;
+        #[cfg(windows)]
         end_links(self.links, &own.join(install::NAME))
             .map_err(|error| t!("uninstall.links_could_not_be_removed", error))?;
         for file in own_files(own) {
@@ -181,6 +220,20 @@ impl Out<'_> {
                 t!("uninstall.could_not_be_removed", path = file.display(), error)
             })?;
         }
+        #[cfg(not(windows))]
+        {
+            if with_game {
+                let prefix = own.join(linux::PREFIX);
+                apart::unlink(&prefix).map_err(|error| {
+                    t!("uninstall.could_not_be_removed", path = prefix.display(), error)
+                })?;
+            }
+            linux::unlist()
+                .map_err(|error| t!("install.the_menu_still_has_the_launcher", error))?;
+            let _ = fs::remove_dir(own);
+            Ok(left)
+        }
+        #[cfg(windows)]
         match RegKey::predef(HKEY_CURRENT_USER).delete_subkey_all(self.key) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => {
                 Err(t!("uninstall.windows_list_of_apps_could_not", error))
@@ -189,6 +242,7 @@ impl Out<'_> {
         }
     }
 
+    #[cfg(windows)]
     /// Removes the program once the process `id` has ended, and its folder if that is then empty.
     fn end(&self, id: u32) -> io::Result<()> {
         let script = "Wait-Process -Id $env:TRV_ID -Timeout 60 -ErrorAction SilentlyContinue
@@ -227,9 +281,15 @@ fn own_files(own: &Path) -> Vec<PathBuf> {
         "games.json",
         "server.pem",
         settings::SERVER_FILE,
+        #[cfg(windows)]
         install::VERSION_FILE,
     ];
+    #[cfg(not(windows))]
+    let known = [&known[..], &linux::FILES].concat();
+    #[cfg(windows)]
     let program = install::NAME.trim_end_matches("exe");
+    #[cfg(not(windows))]
+    let program = "LibreTRV-Launcher.";
     let ours = |name: &str| {
         let ticket = name.starts_with("sign-in-") && name.ends_with(".txt");
         let key = name.starts_with("server-") && name.ends_with(".pem");
@@ -265,11 +325,50 @@ fn remove_game(folder: &Path, made: Option<Made>) -> io::Result<bool> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(windows)))]
+mod tests {
+    use super::*;
+    use crate::network::tests::ALONE;
+
+    #[test]
+    fn it_removes_what_is_the_launchers() {
+        let _alone = ALONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let all = tempfile::tempdir().unwrap();
+        let own = all.path().join("own");
+        let put = |path: &str| {
+            let path = own.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "x").unwrap();
+        };
+        let settings = Settings::default();
+        settings.save(&own).unwrap();
+        for path in
+            ["launcher.log", "game.log", "sign-in-12.txt", "notes.txt", "Game/a", "prefix/b"]
+        {
+            put(path);
+        }
+        put("Game/.libretrv/list.json");
+        let out = Out { own: &own };
+        let names = || {
+            let inside = fs::read_dir(&own).unwrap().flatten();
+            let mut names: Vec<_> =
+                inside.map(|entry| entry.file_name().into_string().unwrap()).collect();
+            names.sort();
+            names
+        };
+        assert_eq!(out.remove(&settings, false), Ok(None));
+        assert_eq!(names(), ["Game", "notes.txt", "prefix"]);
+        assert_eq!(out.remove(&settings, true), Ok(None));
+        assert_eq!(names(), ["notes.txt"], "the player's own file stays");
+    }
+}
+
+#[cfg(all(test, windows))]
 mod tests {
     use std::time::Instant;
 
     use super::*;
+    use crate::network::tests::ALONE;
 
     /// A key of the tests' own, which goes at the end.
     struct Key(String);
@@ -339,6 +438,7 @@ mod tests {
 
     #[test]
     fn it_removes_what_is_the_launchers() {
+        let _alone = ALONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let all = tempfile::tempdir().unwrap();
         let key = Key::new("remove");
         let places = all.path().join("Desktop");
@@ -413,6 +513,7 @@ mod tests {
 
     #[test]
     fn folders_that_the_launcher_did_not_make_stay() {
+        let _alone = ALONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let all = tempfile::tempdir().unwrap();
         let key = Key::new("stay");
         let folder = all.path().join("Mine");

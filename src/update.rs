@@ -20,7 +20,8 @@ const KEY: Option<&str> = option_env!("LIBRETRV_UPDATE_KEY");
 
 /// The launcher at `base` when it is newer than this one, refused when it is not signed.
 fn find(agent: &Agent, base: &str) -> Result<Option<Newest>, String> {
-    if cfg!(debug_assertions) {
+    // The list of updates has the Windows launcher alone.
+    if cfg!(any(debug_assertions, not(windows))) {
         return Ok(None);
     }
     let Some(key) = KEY else { return Ok(None) };
