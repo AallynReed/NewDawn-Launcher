@@ -1232,6 +1232,10 @@ impl Launcher {
         if let Some(signed) = passing.map(|session| session.signed.clone()) {
             return self.start(&signed);
         }
+        let server = self.server.as_deref().unwrap_or_default();
+        if let Some(why) = kept::unread(server, &name) {
+            return self.fail(Place::SignIn, why);
+        }
         if self.takes_network() {
             let user = self.player_of(&name);
             (self.then_play, self.resuming) = (true, Some(name));
@@ -1313,6 +1317,11 @@ impl Launcher {
                 self.note_played();
                 self.say("A game started.");
                 if self.accounts().len() > 1 {
+                    return Task::none();
+                }
+                // On Wayland it could not come back when the game ends.
+                #[cfg(not(windows))]
+                if crate::linux::is_wayland() {
                     return Task::none();
                 }
                 window::latest().and_then(|id| window::minimize(id, true))
@@ -1807,7 +1816,14 @@ impl Launcher {
             }
             Message::Called => {
                 return window::latest().and_then(|id| {
-                    Task::batch([window::minimize(id, false), window::gain_focus(id)])
+                    let front = [window::minimize(id, false), window::gain_focus(id)];
+                    // Wayland lets no window come to the front by itself, but it may ask to.
+                    #[cfg(not(windows))]
+                    let front = front.into_iter().chain([window::request_user_attention(
+                        id,
+                        Some(window::UserAttention::Informational),
+                    )]);
+                    Task::batch(front)
                 });
             }
             Message::AddAccount => {

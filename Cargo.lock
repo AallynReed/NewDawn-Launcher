@@ -2161,6 +2161,7 @@ dependencies = [
  "ureq",
  "winreg",
  "winresource",
+ "x11rb",
  "zeroize",
  "zip",
 ]

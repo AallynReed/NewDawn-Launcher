@@ -34,6 +34,8 @@ const TICKET_PREFIX: &str = "sign-in-";
 
 /// How long the ticket's file stays for a game that is slow to start.
 const TICKET_STAYS: Duration = Duration::from_secs(180);
+/// How old a ticket is that no game reads any more. Proton may fetch for long before one does.
+const LEFT: Duration = if cfg!(windows) { TICKET_STAYS } else { Duration::from_secs(60 * 60) };
 
 /// A sign-in for the game, good for some hours. Never shown or logged.
 #[derive(Clone)]
@@ -259,10 +261,15 @@ pub fn running(own: &Path) -> Vec<(String, Game)> {
     let text = fs::read(own.join(GAMES)).unwrap_or_default();
     let traces: Vec<Trace> = serde_json::from_slice(&text).unwrap_or_default();
     let found = traces.into_iter().filter(Trace::runs).map(|trace| {
+        // Such a game still looks for Discord where the launcher before had it.
+        #[cfg(not(windows))]
+        crate::discord::address();
         let game = Game {
             name: trace.name.clone(),
             process: Process::Found(trace.clone()),
             ticket: None,
+            #[cfg(not(windows))]
+            dumps: None,
             since: Instant::now().checked_sub(TICKET_STAYS).unwrap_or_else(Instant::now),
             crashed: false,
         };
@@ -277,6 +284,9 @@ pub struct Game {
     process: Process,
     ticket: Option<PathBuf>,
     since: Instant,
+    /// Where the game leaves a file when it crashes, and since when one is of this game.
+    #[cfg(not(windows))]
+    dumps: Option<(PathBuf, std::time::SystemTime)>,
     /// Windows ended the game for an error in it.
     pub crashed: bool,
 }
@@ -295,12 +305,21 @@ impl Game {
             },
             Process::Found(trace) => trace.runs(),
         };
-        // Proton may have much to fetch before the game that reads it is there.
-        let starts = cfg!(not(windows)) && matches!(self.process, Process::Own(_));
-        if !runs || (!starts && self.since.elapsed() > TICKET_STAYS) {
+        // Proton keeps the game's exit code to itself.
+        #[cfg(not(windows))]
+        if !runs && let Some((folder, since)) = &self.dumps {
+            self.crashed = crate::linux::has_crashed(folder, *since);
+        }
+        if !runs || (!self.starts() && self.since.elapsed() > TICKET_STAYS) {
             self.forget();
         }
         runs
+    }
+
+    /// Whether the game may still have to read its ticket, however long ago it was started: Proton
+    /// may have much to fetch before the game is there.
+    fn starts(&self) -> bool {
+        cfg!(not(windows)) && matches!(self.process, Process::Own(_))
     }
 
     /// Looks for the game itself behind what starts it. True when it is found just now.
@@ -346,7 +365,9 @@ fn is_crash(code: Option<i32>) -> bool {
 
 impl Drop for Game {
     fn drop(&mut self) {
-        self.forget();
+        if !self.starts() {
+            self.forget();
+        }
     }
 }
 
@@ -392,6 +413,8 @@ pub fn start(
             name: signed.name.clone(),
             process: Process::Own(child),
             ticket: Some(file),
+            #[cfg(not(windows))]
+            dumps: Some((folder.to_owned(), std::time::SystemTime::now())),
             since: Instant::now(),
             crashed: false,
         }),
@@ -412,6 +435,8 @@ fn arguments(info: &ServerInfo, key: Option<&Path>, ticket: &Path) -> Vec<String
     if let Some(key) = key {
         settings.push(format!("[KeyExchange] PublicKeyFile = {}", for_game(key)));
     }
+    #[cfg(not(windows))]
+    settings.extend(crate::discord::address().map(|at| format!("[Discord] Address = {at}")));
     settings.into_iter().flat_map(|setting| ["-C".to_owned(), setting]).collect()
 }
 
@@ -442,7 +467,7 @@ pub fn sweep(own: &Path) {
         let old = entry
             .metadata()
             .and_then(|about| about.modified())
-            .is_ok_and(|modified| modified.elapsed().is_ok_and(|age| age > TICKET_STAYS));
+            .is_ok_and(|modified| modified.elapsed().is_ok_and(|age| age > LEFT));
         if old && name.to_string_lossy().starts_with(TICKET_PREFIX) {
             let _ = fs::remove_file(entry.path());
         }
@@ -461,7 +486,15 @@ impl Game {
     pub fn running(name: &str) -> Self {
         let trace = Trace::of(name, std::process::id()).unwrap();
         let process = Process::Found(trace);
-        Self { name: name.into(), process, ticket: None, since: Instant::now(), crashed: false }
+        Self {
+            name: name.into(),
+            process,
+            ticket: None,
+            #[cfg(not(windows))]
+            dumps: None,
+            since: Instant::now(),
+            crashed: false,
+        }
     }
 }
 
@@ -517,6 +550,24 @@ mod tests {
         assert_eq!(given, want);
     }
 
+    #[cfg(not(windows))]
+    #[test]
+    fn a_ticket_stays_while_its_game_still_starts() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ticket");
+        let game = |process| {
+            fs::write(&path, "x").unwrap();
+            let mut game = Game::running("anna");
+            (game.process, game.ticket) = (process, Some(path.clone()));
+            game
+        };
+        let starter = std::process::Command::new("true").spawn().unwrap();
+        drop(game(Process::Own(starter)));
+        assert!(path.exists(), "the launcher closed before the game was there");
+        drop(game(Process::Found(Trace::of("anna", std::process::id()).unwrap())));
+        assert!(!path.exists());
+    }
+
     #[test]
     fn a_ticket_is_written_whole_and_an_old_one_swept() {
         let dir = tempfile::tempdir().unwrap();
@@ -525,7 +576,7 @@ mod tests {
         assert_eq!(fs::read_to_string(&path).unwrap(), *ticket.0);
         sweep(dir.path());
         assert!(path.exists(), "a new one stays");
-        let old = std::time::SystemTime::now() - TICKET_STAYS * 2;
+        let old = std::time::SystemTime::now() - LEFT * 2;
         fs::File::options().write(true).open(&path).unwrap().set_modified(old).unwrap();
         sweep(dir.path());
         assert!(!path.exists());
@@ -580,6 +631,7 @@ mod tests {
             name: "a".into(),
             process: Process::Own(sleeps("20").unwrap()),
             ticket: Some(ticket.clone()),
+            dumps: Some((dir.path().to_owned(), std::time::SystemTime::now())),
             since: Instant::now().checked_sub(TICKET_STAYS * 2).unwrap(),
             crashed: false,
         };
@@ -597,9 +649,10 @@ mod tests {
         assert_eq!(game.id(), itself.id());
         assert!(game.runs() && !game.finds_itself());
         assert!(ticket.exists(), "it has just started");
+        fs::write(dir.path().join("game.1.dmp"), "").unwrap();
         itself.kill().unwrap();
         itself.wait().unwrap();
-        assert!(!game.runs(), "though its starter still runs");
+        assert!(!game.runs() && game.crashed, "though its starter still runs");
         assert!(!ticket.exists());
     }
 

@@ -193,7 +193,7 @@ pub struct Newest {
 }
 
 /// The newest launcher that the server hands out, none when it has no list of one.
-pub fn launcher(agent: &Agent, base: &str) -> Option<Newest> {
+pub fn launcher(agent: &Agent, base: &str, name: &str) -> Option<Newest> {
     #[derive(Deserialize)]
     struct Signed {
         #[serde(flatten)]
@@ -201,7 +201,7 @@ pub fn launcher(agent: &Agent, base: &str) -> Option<Newest> {
         #[serde(default)]
         signature: String,
     }
-    let bytes = server::get(agent, &format!("{base}/builds/launcher.json"), LIST_MAX).ok()?;
+    let bytes = server::get(agent, &format!("{base}/builds/{name}"), LIST_MAX).ok()?;
     let Signed { list, signature } = serde_json::from_slice(&bytes).ok()?;
     let version = list.build.clone();
     let file = checked(list, &version).ok()?.files.pop()?;

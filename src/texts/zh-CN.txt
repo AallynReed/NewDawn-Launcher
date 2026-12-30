@@ -358,12 +358,14 @@ the_launcher_is_not_among_windows = 启动器未列入 Windows 的已安装应�
 the_shortcuts_could_not_be_removed = 无法移除快捷方式：{why}
 the_launcher_is_not_in_the_menu = 启动器未列入应用程序菜单：{error}。
 the_menu_still_has_the_launcher = 无法将启动器从应用程序菜单中移除：{error}。
+remove = 移除 New Dawn Launcher
 
 [kept]
 windows_could_not_keep_the_sign = Windows 无法保存登录信息：{error}。
 windows_could_not_forget_the_sign = Windows 无法清除登录信息：{error}。
 the_keyring_could_not_keep = 无法保存登录信息。这需要 GNOME Keyring 或 KWallet 之类的密码存储：{error}。
 the_keyring_could_not_forget = 密码存储无法清除登录信息：{error}。
+the_keyring_could_not_be_opened = 无法打开密码存储：{error}。请解锁后重试。
 
 [look]
 gb = {size} GB
@@ -390,6 +392,8 @@ the_launcher_cannot_start_because_it = 启动器无法启动，因为无法写�
 windows_powershell_did_not_start = Windows PowerShell 未能启动：{error}。
 powershell_failed = PowerShell 失败。
 windows_names_no_screen = Windows 没有报告任何屏幕。
+the_desktop_places_windows_itself = 你的桌面会自行排列窗口，因此窗口保持原位。
+the_screens_are_not_known = 无法获取屏幕信息：{error}。
 
 [play]
 the_servers_answer_cannot_be_used = 服务器的回复无法使用。
@@ -500,7 +504,7 @@ look_again = 重新查看
 [bug]
 what_happened = 发生了什么？
 what_did_you_do = 你做了什么，出了什么问题？
-only_this_is_sent = 只会发送你所写的文字和下面显示的内容。登录名、你的 Windows 用户名和机密信息会从日志中去除。
+only_this_is_sent = 只会发送你所写的文字和下面显示的内容。登录名、你的电脑用户名和机密信息会从日志中去除。
 send_the_log_too = 同时发送启动器的日志和详细信息
 too_long = 文字共有 {count} 个字符，最多可发送 {most} 个。
 send = 发送

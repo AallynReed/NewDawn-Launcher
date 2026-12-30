@@ -327,7 +327,11 @@ fn pass(
         return Err(Trouble::plain(t!("network.not_taken")));
     }
     let ended = || Trouble { over: true, ..Trouble::plain(t!("network.signed_out")) };
-    let token = user.and_then(token).ok_or_else(ended)?;
+    let missing = || {
+        let unread = site().zip(user).and_then(|(site, user)| kept::unread(site, &entry(user)));
+        unread.map_or_else(ended, Trouble::plain)
+    };
+    let token = user.and_then(token).ok_or_else(missing)?;
     let body = json!({ "address": info.login.trim_end_matches('/') });
     let said = post(agent, "/v1/passes", Some(&token), &body)?;
     word(&said, "pass").map(Zeroizing::new)

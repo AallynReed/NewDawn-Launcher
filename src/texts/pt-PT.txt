@@ -358,12 +358,14 @@ the_launcher_is_not_among_windows = O launcher não está entre as aplicações 
 the_shortcuts_could_not_be_removed = Não foi possível remover os atalhos: {why}
 the_launcher_is_not_in_the_menu = O launcher não está no menu de aplicações: {error}.
 the_menu_still_has_the_launcher = Não foi possível retirar o launcher do menu de aplicações: {error}.
+remove = Remover o New Dawn Launcher
 
 [kept]
 windows_could_not_keep_the_sign = O Windows não conseguiu guardar o início de sessão: {error}.
 windows_could_not_forget_the_sign = O Windows não conseguiu esquecer o início de sessão: {error}.
 the_keyring_could_not_keep = Não foi possível guardar o início de sessão. É preciso um cofre de palavras-passe como o GNOME Keyring ou o KWallet: {error}.
 the_keyring_could_not_forget = O cofre de palavras-passe não conseguiu esquecer o início de sessão: {error}.
+the_keyring_could_not_be_opened = Não foi possível abrir o cofre de palavras-passe: {error}. Desbloqueia-o e tenta de novo.
 
 [look]
 gb = {size} GB
@@ -390,6 +392,8 @@ the_launcher_cannot_start_because_it = O launcher não pode arrancar, porque nã
 windows_powershell_did_not_start = O Windows PowerShell não arrancou: {error}.
 powershell_failed = O PowerShell falhou.
 windows_names_no_screen = O Windows não indica nenhum ecrã.
+the_desktop_places_windows_itself = O seu ambiente de trabalho coloca as janelas sozinho, por isso ficam onde estão.
+the_screens_are_not_known = Não se conhecem os ecrãs: {error}.
 
 [play]
 the_servers_answer_cannot_be_used = A resposta do servidor não serve.
@@ -500,7 +504,7 @@ look_again = Ver de novo
 [bug]
 what_happened = O que aconteceu?
 what_did_you_do = O que estava a fazer, e o que correu mal?
-only_this_is_sent = Só são enviados o seu texto, tal como o escreve, e o que vê abaixo. Os nomes de início de sessão, o seu nome de utilizador do Windows e os segredos são retirados do registo.
+only_this_is_sent = Só são enviados o seu texto, tal como o escreve, e o que vê abaixo. Os nomes de início de sessão, o seu nome de utilizador do PC e os segredos são retirados do registo.
 send_the_log_too = Enviar também o registo e os detalhes do launcher
 too_long = O texto tem {count} caracteres, e só podem ser enviados até {most}.
 send = Enviar

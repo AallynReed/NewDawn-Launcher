@@ -24,6 +24,17 @@ pub fn load(server: &str, name: &str) -> Option<Zeroizing<String>> {
     Some(Zeroizing::new(token))
 }
 
+/// Why the sign-in of `name` cannot be read though it may be there, as in a keyring that is locked.
+pub fn unread(server: &str, name: &str) -> Option<String> {
+    match with(server, name, |entry| entry.get_password().map(Zeroizing::new)) {
+        Ok(_) | Err(Error::NoEntry) => None,
+        #[cfg(windows)]
+        Err(_) => None,
+        #[cfg(not(windows))]
+        Err(error) => Some(t!("kept.the_keyring_could_not_be_opened", error)),
+    }
+}
+
 pub fn save(server: &str, name: &str, token: &str) -> Result<(), String> {
     let saved = with(server, name, |entry| entry.set_password(token));
     #[cfg(windows)]
@@ -61,11 +72,19 @@ pub fn forget(server: &str, name: &str) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    #[cfg(not(windows))]
+    #[test]
+    #[ignore = "needs DBUS_SESSION_BUS_ADDRESS to name no bus"]
+    fn a_keyring_that_does_not_open_is_not_an_empty_one() {
+        assert!(load("https://test.invalid", "a").is_none());
+        assert!(unread("https://test.invalid", "a").is_some());
+    }
+
     #[test]
     fn a_token_is_kept_until_forgotten() {
         let server = format!("https://test-{}.invalid", std::process::id());
         forget(&server, "a").unwrap();
-        assert!(load(&server, "a").is_none());
+        assert!(load(&server, "a").is_none() && unread(&server, "a").is_none());
         save(&server, "a", "one").unwrap();
         save(&server, "a", "two").unwrap();
         save(&server, "b", "three").unwrap();

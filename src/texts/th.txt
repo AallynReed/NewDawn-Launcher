@@ -358,12 +358,14 @@ the_launcher_is_not_among_windows = ตัวเปิดเกม^ไม่อ�
 the_shortcuts_could_not_be_removed = นำทางลัดออกไม่ได้: {why}
 the_launcher_is_not_in_the_menu = ตัวเปิดเกม^ไม่อยู่ใน^เมนูแอป: {error}
 the_menu_still_has_the_launcher = เอา^ตัวเปิดเกม^ออกจาก^เมนูแอป^ไม่ได้: {error}
+remove = ลบ New Dawn Launcher
 
 [kept]
 windows_could_not_keep_the_sign = Windows เก็บ^การเข้าสู่ระบบ^ไม่ได้: {error}
 windows_could_not_forget_the_sign = Windows ลืม^การเข้าสู่ระบบ^ไม่ได้: {error}
 the_keyring_could_not_keep = เก็บ^การเข้าสู่ระบบ^ไม่ได้ ต้องมี^ที่เก็บรหัสผ่าน เช่น GNOME Keyring หรือ KWallet: {error}
 the_keyring_could_not_forget = ที่เก็บรหัสผ่าน^ลืม^การเข้าสู่ระบบ^ไม่ได้: {error}
+the_keyring_could_not_be_opened = เปิด^ที่เก็บรหัสผ่าน^ไม่ได้: {error} ปลดล็อก^แล้ว^ลองอีกครั้ง
 
 [look]
 gb = {size} GB
@@ -390,6 +392,8 @@ the_launcher_cannot_start_because_it = เริ่มตัวเปิดเ�
 windows_powershell_did_not_start = Windows PowerShell ไม่เริ่มทำงาน: {error}
 powershell_failed = PowerShell ล้มเหลว
 windows_names_no_screen = Windows ไม่บอกว่า^มีหน้าจอใด
+the_desktop_places_windows_itself = เดสก์ท็อป^ของคุณ^จัดหน้าต่างเอง หน้าต่าง^จึงอยู่^ที่เดิม
+the_screens_are_not_known = ไม่ทราบ^ข้อมูลหน้าจอ: {error}
 
 [play]
 the_servers_answer_cannot_be_used = ใช้คำตอบ^ของเซิร์ฟเวอร์^ไม่ได้
@@ -500,7 +504,7 @@ look_again = ดูอีกครั้ง
 [bug]
 what_happened = เกิดอะไรขึ้น
 what_did_you_do = คุณทำอะไรอยู่ และอะไรผิดพลาด
-only_this_is_sent = จะส่งเฉพาะ^ข้อความตามที่คุณเขียน และสิ่งที่คุณ^เห็นด้านล่าง ชื่อเข้าสู่ระบบ ชื่อผู้ใช้ Windows ของคุณ และข้อมูลลับ^จะถูกนำออก^จากบันทึก
+only_this_is_sent = จะส่งเฉพาะ^ข้อความตามที่คุณเขียน และสิ่งที่คุณ^เห็นด้านล่าง ชื่อเข้าสู่ระบบ ชื่อผู้ใช้ PC ของคุณ และข้อมูลลับ^จะถูกนำออก^จากบันทึก
 send_the_log_too = ส่งบันทึกและ^รายละเอียด^ของตัวเปิดเกมด้วย
 too_long = ข้อความมี {count} ตัวอักษร ส่งได้ไม่เกิน {most} ตัวอักษร
 send = ส่ง

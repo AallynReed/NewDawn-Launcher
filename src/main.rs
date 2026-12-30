@@ -14,7 +14,6 @@ mod discord;
 mod explorer;
 mod files;
 mod home;
-#[cfg(windows)]
 mod install;
 mod kept;
 mod keys;
@@ -40,6 +39,8 @@ mod tabs;
 mod uninstall;
 mod update;
 mod view;
+#[cfg(target_os = "linux")]
+mod x11;
 
 pub const VERSION: &str = "2026.12.22b";
 
@@ -51,16 +52,12 @@ fn main() -> iced::Result {
         uninstall::run();
         return Ok(());
     }
-    #[cfg(windows)]
+    #[cfg(target_os = "linux")]
+    if let Err(error) = linux::keep_private(&own) {
+        log::Log::new(&own).error(&error.to_string(), &[]);
+    }
     if install::settle() {
         return Ok(());
-    }
-    #[cfg(target_os = "linux")]
-    {
-        if let Err(error) = linux::keep_private(&own) {
-            log::Log::new(&own).error(&error.to_string(), &[]);
-        }
-        linux::list(&own);
     }
     let updated = update::just_updated();
     let wait = std::time::Duration::from_secs(if updated { 15 } else { 0 });
@@ -69,9 +66,7 @@ fn main() -> iced::Result {
         Ok(None) => return Ok(()),
         Err(why) => {
             log::Log::new(&own).error(&why, &[]);
-            let told =
-                rfd::MessageDialog::new().set_title("New Dawn Launcher").set_description(why);
-            told.set_level(rfd::MessageLevel::Error).show();
+            uninstall::say(rfd::MessageLevel::Error, &why);
             return Ok(());
         }
     };

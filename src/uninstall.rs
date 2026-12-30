@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-use rfd::{MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
+use rfd::MessageLevel;
+#[cfg(windows)]
+use rfd::{MessageButtons, MessageDialog, MessageDialogResult};
 #[cfg(windows)]
 use winreg::RegKey;
 #[cfg(windows)]
@@ -21,11 +23,11 @@ use crate::files::{self, Made, OWN};
 use crate::linux;
 use crate::settings::{self, Settings};
 #[cfg(windows)]
-use crate::{VERSION, install, pc};
-use crate::{apart, kept, moving, one, play};
+use crate::{VERSION, pc};
+use crate::{apart, install, kept, moving, one, play};
 
-const ASKED: &str = "--uninstall";
-const TITLE: &str = "New Dawn Launcher";
+pub const ASKED: &str = "--uninstall";
+pub const TITLE: &str = "New Dawn Launcher";
 
 /// Where Windows lists the apps of this user alone, which needs no admin rights.
 #[cfg(windows)]
@@ -55,12 +57,33 @@ fn list_at(key: &str, home: &Path) -> io::Result<()> {
     key.set_value("NoRepair", &1u32)
 }
 
+/// Tells the player something in a window of its own.
+pub fn say(level: MessageLevel, words: &str) {
+    #[cfg(windows)]
+    MessageDialog::new().set_title(TITLE).set_description(words).set_level(level).show();
+    #[cfg(not(windows))]
+    linux::say(level, words);
+}
+
+/// Asks a question that is answered with yes or no, or, when it `may_stop`, with neither.
+fn yes(words: &str, may_stop: bool) -> Option<bool> {
+    #[cfg(windows)]
+    {
+        let buttons = if may_stop { MessageButtons::YesNoCancel } else { MessageButtons::YesNo };
+        let dialog = MessageDialog::new().set_title(TITLE).set_level(MessageLevel::Warning);
+        match dialog.set_description(words).set_buttons(buttons).show() {
+            MessageDialogResult::Yes => Some(true),
+            MessageDialogResult::No => Some(false),
+            _ => None,
+        }
+    }
+    #[cfg(not(windows))]
+    linux::yes(words, may_stop)
+}
+
 /// Asks, and removes the launcher.
 pub fn run() {
     let own = settings::own_folder();
-    let say = |level, words: &str| {
-        MessageDialog::new().set_title(TITLE).set_description(words).set_level(level).show();
-    };
     // Only the installed one: another copy would remove an install that it is not.
     #[cfg(windows)]
     if !install::is_home() {
@@ -89,7 +112,9 @@ pub fn run() {
         Err(why) => return say(MessageLevel::Error, &why),
     }
     #[cfg(not(windows))]
-    if let Ok(program) = linux::program() {
+    if let Ok(program) = linux::program()
+        && program.exists()
+    {
         // It may be part of a package, so the player removes it.
         say(
             MessageLevel::Info,
@@ -107,22 +132,16 @@ pub fn run() {
 /// Whether the game goes too; none when nothing goes.
 fn ask(settings: &Settings, own: &Path) -> Option<bool> {
     let launcher = t!("uninstall.remove_libretrv_launcher_and_its_saved");
-    let dialog = MessageDialog::new().set_title(TITLE).set_level(MessageLevel::Warning);
     let games = settings.game_folders(own);
     let what: Vec<String> =
         games.iter().filter_map(|game| what_goes(settings, own, game)).collect();
     if what.is_empty() {
-        let answer = dialog.set_description(launcher).set_buttons(MessageButtons::YesNo).show();
-        return (answer == MessageDialogResult::Yes).then_some(false);
+        return (yes(launcher, false) == Some(true)).then_some(false);
     }
     let too = t!("uninstall.should_this_go_too_it_cannot");
     let buttons = t!("uninstall.yes_removes_both_no_keeps_the");
     let words = [launcher, too, &what.join("\n"), buttons].join("\n\n");
-    match dialog.set_description(words).set_buttons(MessageButtons::YesNoCancel).show() {
-        MessageDialogResult::Yes => Some(true),
-        MessageDialogResult::No => Some(false),
-        _ => None,
-    }
+    yes(&words, true)
 }
 
 /// How the launcher made the game's folder. The one it makes by itself needs no mark.
@@ -215,6 +234,9 @@ impl Out<'_> {
         #[cfg(windows)]
         end_links(self.links, &own.join(install::NAME))
             .map_err(|error| t!("uninstall.links_could_not_be_removed", error))?;
+        // Its entry is known by the program, which goes next.
+        #[cfg(not(windows))]
+        linux::unlist(own).map_err(|error| t!("install.the_menu_still_has_the_launcher", error))?;
         for file in own_files(own) {
             fs::remove_file(&file).map_err(|error| {
                 t!("uninstall.could_not_be_removed", path = file.display(), error)
@@ -228,8 +250,6 @@ impl Out<'_> {
                     t!("uninstall.could_not_be_removed", path = prefix.display(), error)
                 })?;
             }
-            linux::unlist()
-                .map_err(|error| t!("install.the_menu_still_has_the_launcher", error))?;
             let _ = fs::remove_dir(own);
             Ok(left)
         }
@@ -281,14 +301,11 @@ fn own_files(own: &Path) -> Vec<PathBuf> {
         "games.json",
         "server.pem",
         settings::SERVER_FILE,
-        #[cfg(windows)]
         install::VERSION_FILE,
     ];
+    // Here a program can go while it runs.
     #[cfg(not(windows))]
-    let known = [&known[..], &linux::FILES].concat();
-    #[cfg(windows)]
-    let program = install::NAME.trim_end_matches("exe");
-    #[cfg(not(windows))]
+    let known = [&known[..], &linux::FILES, &[install::NAME]].concat();
     let program = "LibreTRV-Launcher.";
     let ours = |name: &str| {
         let ticket = name.starts_with("sign-in-") && name.ends_with(".txt");
@@ -345,6 +362,9 @@ mod tests {
         for path in
             ["launcher.log", "game.log", "sign-in-12.txt", "notes.txt", "Game/a", "prefix/b"]
         {
+            put(path);
+        }
+        for path in [install::NAME, "LibreTRV-Launcher.old0", "version.txt"] {
             put(path);
         }
         put("Game/.libretrv/list.json");

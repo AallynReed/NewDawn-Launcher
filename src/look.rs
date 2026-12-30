@@ -138,7 +138,11 @@ pub fn font() -> Font {
 
 /// Words in that font. A word that is wider than its place breaks instead of being cut.
 pub fn label<'a>(words: impl text::IntoFragment<'a>) -> text::Text<'a> {
-    iced::widget::text(words).font(font()).wrapping(text::Wrapping::WordOrGlyph)
+    let label = iced::widget::text(words).font(font()).wrapping(text::Wrapping::WordOrGlyph);
+    // The Thai font of most desktops has no Latin letters, and only this looks for them elsewhere.
+    #[cfg(not(windows))]
+    let label = label.shaping(text::Shaping::Advanced);
+    label
 }
 
 /// A theme with `colours`, which [`of`] reads back in the styles.

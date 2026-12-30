@@ -358,12 +358,14 @@ the_launcher_is_not_among_windows = Лаунчера нет среди уста�
 the_shortcuts_could_not_be_removed = Не удалось убрать ярлыки: {why}
 the_launcher_is_not_in_the_menu = Лаунчера нет в меню приложений: {error}.
 the_menu_still_has_the_launcher = Не удалось убрать лаунчер из меню приложений: {error}.
+remove = Удалить New Dawn Launcher
 
 [kept]
 windows_could_not_keep_the_sign = Windows не смогла сохранить вход: {error}.
 windows_could_not_forget_the_sign = Windows не смогла забыть вход: {error}.
 the_keyring_could_not_keep = Не удалось сохранить вход. Для этого нужно хранилище паролей, например GNOME Keyring или KWallet: {error}.
 the_keyring_could_not_forget = Хранилище паролей не смогло забыть вход: {error}.
+the_keyring_could_not_be_opened = Не удалось открыть хранилище паролей: {error}. Разблокируйте его и попробуйте ещё раз.
 
 [look]
 gb = {size} ГБ
@@ -390,6 +392,8 @@ the_launcher_cannot_start_because_it = Лаунчер не может запус
 windows_powershell_did_not_start = Windows PowerShell не запустился: {error}.
 powershell_failed = Сбой PowerShell.
 windows_names_no_screen = Windows не называет ни одного экрана.
+the_desktop_places_windows_itself = Рабочий стол сам размещает окна, поэтому они остаются на месте.
+the_screens_are_not_known = Экраны неизвестны: {error}.
 
 [play]
 the_servers_answer_cannot_be_used = Ответ сервера не подходит.
@@ -500,7 +504,7 @@ look_again = Проверить снова
 [bug]
 what_happened = Что произошло?
 what_did_you_do = Что вы делали и что пошло не так?
-only_this_is_sent = Отправляются только ваш текст в том виде, как вы его написали, и то, что показано ниже. Имена для входа, ваше имя пользователя Windows и секретные данные удаляются из журнала.
+only_this_is_sent = Отправляются только ваш текст в том виде, как вы его написали, и то, что показано ниже. Имена для входа, ваше имя пользователя на ПК и секретные данные удаляются из журнала.
 send_the_log_too = Отправить также журнал и сведения о лаунчере
 too_long = Символов в тексте: {count}. Можно отправить не больше {most}.
 send = Отправить

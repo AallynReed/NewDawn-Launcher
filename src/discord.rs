@@ -5,6 +5,8 @@
 use std::fs::{File as Stream, OpenOptions};
 use std::io::{self, Read, Write};
 #[cfg(not(windows))]
+use std::net::{Ipv4Addr, Shutdown, TcpListener};
+#[cfg(not(windows))]
 use std::os::unix::net::UnixStream as Stream;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::Duration;
@@ -40,6 +42,48 @@ fn connect(pipe: &str) -> io::Result<Stream> {
 #[cfg(not(windows))]
 fn connect(pipe: &str) -> io::Result<Stream> {
     Stream::connect(pipe)
+}
+
+/// Where the games reach Discord, since programs under Proton can't open its socket: what they say
+/// at this address goes on to it. The next launcher takes the same one, for a game that still runs.
+#[cfg(not(windows))]
+pub fn address() -> Option<&'static str> {
+    static ADDRESS: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    let open = || {
+        let at = |port| TcpListener::bind((Ipv4Addr::LOCALHOST, port));
+        let here = at(if cfg!(test) { 0 } else { PORT }).or_else(|_| at(0)).ok()?;
+        let address = here.local_addr().ok()?.to_string();
+        std::thread::spawn(move || pass_on(&here, &pipes()));
+        Some(address)
+    };
+    ADDRESS.get_or_init(open).as_deref()
+}
+
+#[cfg(not(windows))]
+const PORT: u16 = 47631;
+
+/// Lets each game that comes to `here` speak with Discord. Without one the game is sent away, and
+/// comes again later.
+#[cfg(not(windows))]
+fn pass_on(here: &TcpListener, pipes: &[String]) {
+    for game in here.incoming() {
+        let Ok(game) = game else {
+            std::thread::sleep(Duration::from_secs(1));
+            continue;
+        };
+        let mut all = pipes.iter().flat_map(|pipe| (0..10).map(move |n| format!("{pipe}{n}")));
+        let Some(discord) = all.find_map(|pipe| connect(&pipe).ok()) else { continue };
+        let (Ok(mut from), Ok(mut to)) = (game.try_clone(), discord.try_clone()) else { continue };
+        std::thread::spawn(move || {
+            let _ = io::copy(&mut from, &mut to);
+            let _ = to.shutdown(Shutdown::Both);
+        });
+        let (mut from, mut to) = (discord, game);
+        std::thread::spawn(move || {
+            let _ = io::copy(&mut from, &mut to);
+            let _ = to.shutdown(Shutdown::Both);
+        });
+    }
 }
 
 /// How often it is told again, or looked for when it is not there.
@@ -398,6 +442,39 @@ try {
         drop(there);
         drop(say);
         run.join().unwrap();
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_game_speaks_with_discord_through_the_launcher() {
+        let pipe = place("passed-");
+        let here = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let address = here.local_addr().unwrap();
+        std::thread::spawn({
+            let pipe = pipe.clone();
+            move || pass_on(&here, &[pipe])
+        });
+        let reach = || {
+            let game = std::net::TcpStream::connect(address).unwrap();
+            game.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            game
+        };
+        assert_eq!(reach().read(&mut [0]).unwrap(), 0, "no Discord is there yet");
+
+        let mut there = StandIn::new(&format!("{pipe}0"));
+        let mut game = reach();
+        let body = r#"{"v":1}"#;
+        game.write_all(&[0, 0, 0, 0, body.len() as u8, 0, 0, 0]).unwrap();
+        game.write_all(body.as_bytes()).unwrap();
+        assert_eq!(there.heard(), (HELLO, json!({ "v": 1 })));
+        let mut head = [0; 8];
+        game.read_exact(&mut head).unwrap();
+        assert_eq!(head[0], FRAME as u8);
+        let mut said = vec![0; head[4].into()];
+        game.read_exact(&mut said).unwrap();
+        assert_eq!(serde_json::from_slice::<Value>(&said).unwrap()["evt"], "READY");
+        drop(game);
+        assert_eq!(there.next(), "closed", "Discord hears that the game has ended");
     }
 
     #[test]
