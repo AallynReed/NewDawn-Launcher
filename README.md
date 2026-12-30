@@ -2,7 +2,7 @@
 
 # NewDawn-Launcher
 
-The Windows launcher for New Dawn, a private game server based on [LibreTRV](https://github.com/RickSteadX/LibreTRV). It installs the game, signs you in and starts it.
+The launcher for New Dawn on Windows and Linux, a private game server based on [LibreTRV](https://github.com/RickSteadX/LibreTRV). It installs the game, signs you in and starts it.
 
 It is a beta version. Not affiliated with or endorsed by Gamigo or Trion Worlds.
 
@@ -12,11 +12,13 @@ It is a beta version. Not affiliated with or endorsed by Gamigo or Trion Worlds.
 2. Press Install
 3. Sign in and press Play
 
+On Linux, unpack `NewDawn-Launcher-linux-x86_64.tar.gz` and run `NewDawn-Launcher`. The game runs through [umu-launcher](https://github.com/Open-Wine-Components/umu-launcher) or Wine, so install one of them first. Linux support is new.
+
 ## Features
 
 - **Separate install:** never touches Glyph or Steam
 - **Checked files:** every download is verified, and damaged files can be repaired
-- **Automatic updates:** signed, for the launcher itself
+- **Automatic updates:** signed, for the launcher itself (Windows only)
 - **Always current:** looks for news and new game files every two minutes, or when you press Refresh
 - **Several accounts:** play them side by side
 - **Game files:** search what is in the game's archives and extract it
