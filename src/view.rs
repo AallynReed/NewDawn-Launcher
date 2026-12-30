@@ -4,8 +4,8 @@ use std::sync::atomic::Ordering;
 
 use iced::widget::text::Wrapping;
 use iced::widget::{
-    Column, button, center, checkbox, column, container, mouse_area, opaque, progress_bar, row,
-    scrollable, space, stack, text_input, tooltip,
+    Column, button, center, checkbox, column, container, image, mouse_area, opaque, progress_bar,
+    row, scrollable, space, stack, text_input, tooltip,
 };
 use iced::{Alignment, Color, Element, Length, mouse};
 
@@ -80,9 +80,39 @@ fn page(app: &Launcher) -> Part<'_> {
     let under = column![space().height(mods_view::high(app)), banner(app)]
         .push(strip())
         .push(space().height(BELOW));
-    let over = column![mods_view::tabs(app), space::vertical()].push(strip()).push(below);
+    let badge = container(powered()).padding([10, 28]).align_right(Length::Fill);
+    let over = column![mods_view::tabs(app), space::vertical(), badge].push(strip()).push(below);
     let page = stack![under, over];
     if app.settings_open { stack![page, settings(app)].into() } else { page.into() }
+}
+
+const LIBRE_SOURCE: &str = "https://github.com/RickSteadX/LibreTRV";
+const LIBRE_DISCORD: &str = "https://discord.gg/g9XeGGh73T";
+
+/// Says what the servers run, and opens its page.
+pub fn powered<'a>() -> Part<'a> {
+    let mark = look::libre().map(|mark| image(mark).width(20).height(20));
+    let said = row![].push(mark).push(words(t!("view.powered_by_libretrv"), 13.0, look::INK));
+    let badge = button(said.spacing(7).align_y(Alignment::Center))
+        .padding([5, 10])
+        .style(look::plain_button)
+        .on_press(Message::Open(LIBRE_SOURCE.into()));
+    reach(badge, true)
+}
+
+fn libre<'a>() -> Part<'a> {
+    let open = |url: &str| Message::Open(url.into());
+    let links = row![
+        plain("Discord", Some(open(LIBRE_DISCORD))),
+        plain_as("libre".into(), t!("view.source_code"), Some(open(LIBRE_SOURCE))),
+    ];
+    let said = column![
+        strong(t!("view.powered_by_libretrv"), 16.0),
+        words(t!("view.the_open_source_server"), 14.0, look::INK_2),
+        links.spacing(10),
+    ];
+    let mark = look::libre().map(|mark| image(mark).width(48).height(48));
+    row![].push(mark).push(said.spacing(6)).spacing(14).align_y(Alignment::Center).into()
 }
 
 fn banner(app: &Launcher) -> Part<'_> {
@@ -695,6 +725,7 @@ fn settings(app: &Launcher) -> Part<'_> {
         let told = t!("view.removing_a_server_signs_out_its");
         parts = parts.push((added && app.may_leave()).then(|| caption(told)));
     }
+    parts = parts.push(libre());
     let said = if app.copied {
         t!("view.the_details_are_copied_paste_them")
     } else {

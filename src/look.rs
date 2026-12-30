@@ -423,6 +423,13 @@ pub fn mark() -> Option<iced::widget::image::Handle> {
     MARK.clone()
 }
 
+/// The icon of LibreTRV, which the servers run.
+pub fn libre() -> Option<iced::widget::image::Handle> {
+    static MARK: LazyLock<Option<iced::widget::image::Handle>> =
+        LazyLock::new(|| shrunk(include_bytes!("../assets/libretrv.png"), 96, 96));
+    MARK.clone()
+}
+
 /// The window's icon, as `assets/icon.ico` has it.
 pub fn icon() -> Option<iced::window::Icon> {
     let picture = image::load_from_memory(include_bytes!("../assets/icon.png")).ok()?.to_rgba8();

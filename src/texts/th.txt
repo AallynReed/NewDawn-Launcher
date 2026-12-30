@@ -94,6 +94,9 @@ damaged_files_were_replaced = แทนที่^ไฟล์ที่เสี�
 files_to_download = ต้องดาวน์โหลด {count} ไฟล์ {size}
 language = ภาษา
 make_the_account_on_the_website = สร้างบัญชี^บนเว็บไซต์^ที่เปิดขึ้น แล้ว^พิมพ์ชื่อล็อกอิน^และรหัสผ่าน^ที่นี่
+powered_by_libretrv = ขับเคลื่อนโดย^ LibreTRV
+the_open_source_server = เซิร์ฟเวอร์^โอเพนซอร์ส^ที่ใช้ฟรี^ ซึ่งเป็น^พื้นฐาน^ของ^ New Dawn
+source_code = ซอร์สโค้ด
 
 [account]
 the_servers_answer_cannot_be_used = ใช้คำตอบ^ของเซิร์ฟเวอร์^ไม่ได้ ลองใหม่^ภายหลัง

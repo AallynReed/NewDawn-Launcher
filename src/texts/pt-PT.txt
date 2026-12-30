@@ -94,6 +94,9 @@ damaged_files_were_replaced = {count} ficheiro danificado foi substituído. Já 
 files_to_download = {count} ficheiro para transferir, {size}.|{count} ficheiros para transferir, {size}.
 language = Idioma
 make_the_account_on_the_website = Crie a sua conta no site que se abriu e depois escreva aqui o nome de utilizador e a palavra-passe.
+powered_by_libretrv = Com tecnologia LibreTRV
+the_open_source_server = O servidor livre e de código aberto em que o New Dawn assenta.
+source_code = Código-fonte
 
 [account]
 the_servers_answer_cannot_be_used = A resposta do servidor não serve. Tente mais tarde.

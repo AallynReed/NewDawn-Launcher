@@ -94,6 +94,9 @@ damaged_files_were_replaced = Se reemplazó {count} archivo dañado. Ya puedes v
 files_to_download = {count} archivo por descargar, {size}.|{count} archivos por descargar, {size}.
 language = Idioma
 make_the_account_on_the_website = Crea tu cuenta en el sitio web que se ha abierto y luego escribe aquí su nombre de usuario y su contraseña.
+powered_by_libretrv = Funciona con LibreTRV
+the_open_source_server = El servidor libre y de código abierto en el que se basa New Dawn.
+source_code = Código fuente
 
 [account]
 the_servers_answer_cannot_be_used = La respuesta del servidor no se puede usar. Inténtalo más tarde.

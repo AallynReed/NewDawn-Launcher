@@ -94,6 +94,9 @@ damaged_files_were_replaced = 손상된 파일 {count}개를 교체했습니다.
 files_to_download = 다운로드할 파일 {count}개, {size}.
 language = 언어
 make_the_account_on_the_website = 열린 웹사이트에서 계정을 만든 다음, 그 로그인 이름과 비밀번호를 여기에 입력하세요.
+powered_by_libretrv = LibreTRV로 작동합니다
+the_open_source_server = New Dawn의 기반이 되는 무료 오픈 소스 서버입니다.
+source_code = 소스 코드
 
 [account]
 the_servers_answer_cannot_be_used = 서버의 응답을 사용할 수 없습니다. 나중에 다시 시도하세요.

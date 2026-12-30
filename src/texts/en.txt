@@ -94,6 +94,9 @@ damaged_files_were_replaced = {count} damaged file was replaced. You can play ag
 files_to_download = {count} file to download, {size}.|{count} files to download, {size}.
 language = Language
 make_the_account_on_the_website = Make your account on the website that has opened, then type its login name and password here.
+powered_by_libretrv = Powered by LibreTRV
+the_open_source_server = The free, open source server that New Dawn is built on.
+source_code = Source code
 
 [account]
 the_servers_answer_cannot_be_used = The server's answer cannot be used. Try again later.

@@ -3324,6 +3324,16 @@ pub mod tests {
     }
 
     #[test]
+    fn libretrv_is_named() {
+        let own = tempfile::tempdir().unwrap();
+        let mut launcher = ready(own.path());
+        signed_in(&mut launcher, "anna");
+        look_at(&mut launcher, "libre", "play");
+        launcher.settings_open = true;
+        look_at(&mut launcher, "libre-settings", "libre");
+    }
+
+    #[test]
     fn the_versions_show() {
         let own = tempfile::tempdir().unwrap();
         let mut launcher = ready(own.path());
@@ -4020,12 +4030,12 @@ pub mod tests {
             let size = Size::new(1000.0, 640.0);
             keys::tests::Window::new(view::view(launcher), size).stops(over)
         };
-        // Four tabs, two fields, the tick, "Create an account", Refresh and Settings.
-        assert_eq!(stops(&launcher, false), 10);
+        // Four tabs, two fields, the tick, "Create an account", Refresh, Settings and LibreTRV.
+        assert_eq!(stops(&launcher, false), 11);
         signed_in(&mut launcher, "anna");
         signed_in(&mut launcher, "bert");
-        // Four tabs, four for each account, "Add an account", Play, Refresh and Settings.
-        assert_eq!(stops(&launcher, false), 16);
+        // Four tabs, four for each account, "Add an account", Play, Refresh, Settings and LibreTRV.
+        assert_eq!(stops(&launcher, false), 17);
         launcher.settings_open = true;
         let size = Size::new(1000.0, 640.0);
         let theme = launcher.theme.clone();

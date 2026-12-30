@@ -94,6 +94,9 @@ damaged_files_were_replaced = {count} beschädigte Datei wurde ersetzt. Du kanns
 files_to_download = {count} Datei herunterzuladen, {size}.|{count} Dateien herunterzuladen, {size}.
 language = Sprache
 make_the_account_on_the_website = Erstelle dein Konto auf der Website, die sich geöffnet hat, und gib dann hier Anmeldenamen und Passwort ein.
+powered_by_libretrv = Läuft mit LibreTRV
+the_open_source_server = Der freie, quelloffene Server, auf dem New Dawn aufbaut.
+source_code = Quellcode
 
 [account]
 the_servers_answer_cannot_be_used = Die Antwort des Servers ist nicht brauchbar. Versuche es später noch einmal.

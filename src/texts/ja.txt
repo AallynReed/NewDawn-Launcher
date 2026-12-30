@@ -94,6 +94,9 @@ damaged_files_were_replaced = 破損したファイル {count} 個を置き換�
 files_to_download = ダウンロードするファイルは {count} 個、{size} です。
 language = 言語
 make_the_account_on_the_website = 開いたウェブサイトでアカウントを作成し、そのログイン名とパスワードをここに入力してください。
+powered_by_libretrv = LibreTRV で動いています
+the_open_source_server = New Dawn の土台になっている、無料のオープンソースサーバーです。
+source_code = ソースコード
 
 [account]
 the_servers_answer_cannot_be_used = サーバーの返答を利用できません。後でもう一度お試しください。

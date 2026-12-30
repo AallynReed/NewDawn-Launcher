@@ -94,6 +94,9 @@ damaged_files_were_replaced = Заменён {count} повреждённый ф
 files_to_download = Нужно загрузить {count} файл, {size}.|Нужно загрузить {count} файла, {size}.|Нужно загрузить {count} файлов, {size}.
 language = Язык
 make_the_account_on_the_website = Создайте аккаунт на открывшемся сайте, а затем введите здесь его логин и пароль.
+powered_by_libretrv = Работает на LibreTRV
+the_open_source_server = Свободный сервер с открытым кодом, на котором построен New Dawn.
+source_code = Исходный код
 
 [account]
 the_servers_answer_cannot_be_used = Ответ сервера не подходит. Попробуйте позже.
