@@ -60,11 +60,11 @@ fn line_up(game: &Path, own: &Path) -> io::Result<()> {
         let (from, to) = (entry.path(), own.join(&name));
         // A folder may be a link of the player's own.
         if from.is_dir() {
-            if junction::get_target(&to).is_ok_and(|target| target == from) {
+            if leads_to(&to).is_ok_and(|target| target == from) {
                 continue;
             }
             unlink(&to)?;
-            junction::create(&from, &to)?;
+            link(&from, &to)?;
         } else if !same(&from, &to) {
             unlink(&to)?;
             fs::hard_link(&from, &to)?;
@@ -94,6 +94,27 @@ pub fn remove_all(game: &Path) -> io::Result<()> {
     }
     let _ = fs::remove_dir(all);
     Ok(())
+}
+
+/// Makes `to` a link to the folder `from`.
+#[cfg(windows)]
+pub fn link(from: &Path, to: &Path) -> io::Result<()> {
+    junction::create(from, to)
+}
+
+#[cfg(windows)]
+pub fn leads_to(link: &Path) -> io::Result<PathBuf> {
+    junction::get_target(link)
+}
+
+#[cfg(not(windows))]
+pub fn link(from: &Path, to: &Path) -> io::Result<()> {
+    std::os::unix::fs::symlink(std::path::absolute(from)?, to)
+}
+
+#[cfg(not(windows))]
+pub fn leads_to(link: &Path) -> io::Result<PathBuf> {
+    fs::read_link(link)
 }
 
 /// Removes a link, never what it leads to.

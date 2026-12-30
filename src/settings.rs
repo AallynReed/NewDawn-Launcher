@@ -232,7 +232,10 @@ impl Default for Settings {
 
 /// The launcher's folder in the user's local data, which other users of the PC cannot read.
 pub fn own_folder() -> PathBuf {
+    #[cfg(windows)]
     let base = std::env::var_os("LOCALAPPDATA").map_or_else(std::env::temp_dir, PathBuf::from);
+    #[cfg(not(windows))]
+    let base = dirs::data_local_dir().unwrap_or_else(std::env::temp_dir);
     base.join("LibreTRV")
 }
 
@@ -607,12 +610,16 @@ mod tests {
 
     #[test]
     fn other_launchers_folders_are_refused() {
+        #[cfg(windows)]
         let refused =
             [r"C:\Program Files (x86)\Glyph\Games\Trove\Live", r"D:\Steam\steamapps\common\Trove"];
+        #[cfg(not(windows))]
+        let refused =
+            ["/mnt/Glyph/Games/Trove/Live", "/home/a/.steam/steam/steamapps/common/Trove"];
         for folder in refused {
             assert!(may_hold_game(Path::new(folder)).is_err(), "{folder}");
         }
-        assert!(may_hold_game(Path::new(r"D:\Games\Glyphs of LibreTRV")).is_ok());
+        assert!(may_hold_game(Path::new("D:/Games/Glyphs of LibreTRV")).is_ok());
     }
 
     #[test]

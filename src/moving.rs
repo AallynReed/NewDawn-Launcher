@@ -83,7 +83,7 @@ fn things(game: &Path) -> Result<Vec<Thing>, String> {
             }
             let kind = entry.file_type()?;
             if kind.is_symlink() {
-                all.push(Thing::Link(path, junction::get_target(entry.path())?));
+                all.push(Thing::Link(path, apart::leads_to(&entry.path())?));
             } else if kind.is_dir() {
                 all.push(Thing::Folder(path.clone()));
                 walk(game, &path, all)?;
@@ -103,7 +103,9 @@ fn things(game: &Path) -> Result<Vec<Thing>, String> {
 /// whole, for [`remove_old`] to remove.
 pub fn run(from: &Path, to: &Path, progress: &Progress) -> Result<bool, String> {
     let failed = |error: io::Error| match error.kind() {
-        io::ErrorKind::PermissionDenied => t!("moving.windows_does_not_let_the_games").to_owned(),
+        io::ErrorKind::PermissionDenied if cfg!(windows) => {
+            t!("moving.windows_does_not_let_the_games").to_owned()
+        }
         _ => t!("moving.the_game_was_not_moved", error),
     };
     if is_half(to) {
@@ -159,7 +161,7 @@ fn copy(from: &Path, to: &Path, made: Made, progress: &Progress) -> Result<(), S
             Thing::Link(path, target) => {
                 let target =
                     target.strip_prefix(from).map_or_else(|_| target.clone(), |rest| to.join(rest));
-                junction::create(target, to.join(path))
+                apart::link(&target, &to.join(path))
             }
             Thing::File(path, size) => {
                 inside.push((path, *size));
@@ -268,7 +270,7 @@ mod tests {
         let outside = dir.path().join("outside");
         fs::create_dir(&outside).unwrap();
         fs::write(outside.join("keep.txt"), "keep").unwrap();
-        junction::create(&outside, from.join("linked")).unwrap();
+        apart::link(&outside, &from.join("linked")).unwrap();
         let to = dir.path().join("To");
         let progress = Progress::default();
         copy(&from, &to, Made::Folder, &progress).unwrap();
@@ -328,7 +330,7 @@ mod tests {
         let no = |to: &Path| may_move(&from, to).unwrap_err();
         assert!(no(&full).contains("empty"));
         assert!(no(&from.join("inside")).contains("its own"));
-        assert!(no(Path::new(r"C:\Glyph\x")).contains("Glyph"));
+        assert!(no(Path::new("/Glyph/x")).contains("Glyph"));
 
         fs::remove_file(from.join(".libretrv/made")).unwrap();
         fs::write(from.join(".libretrv/fetched.json"), r#"{"Trove_x64.exe":"","ui/a.swf":""}"#)

@@ -97,6 +97,7 @@ make_the_account_on_the_website = Crea tu cuenta en el sitio web que se ha abier
 powered_by_libretrv = Funciona con LibreTRV
 the_open_source_server = El servidor libre y de código abierto en el que se basa New Dawn.
 source_code = Código fuente
+as_the_system = Como el sistema
 
 [account]
 the_servers_answer_cannot_be_used = La respuesta del servidor no se puede usar. Inténtalo más tarde.
@@ -355,10 +356,14 @@ cannot_be_written = No se puede escribir {path}: {error}.
 [install]
 the_launcher_is_not_among_windows = El launcher no está entre las aplicaciones instaladas de Windows: {error}.
 the_shortcuts_could_not_be_removed = No se pudieron quitar los accesos directos: {why}
+the_launcher_is_not_in_the_menu = El launcher no está en el menú de aplicaciones: {error}.
+the_menu_still_has_the_launcher = No se pudo quitar el launcher del menú de aplicaciones: {error}.
 
 [kept]
 windows_could_not_keep_the_sign = Windows no pudo guardar el inicio de sesión: {error}.
 windows_could_not_forget_the_sign = Windows no pudo olvidar el inicio de sesión: {error}.
+the_keyring_could_not_keep = No se pudo guardar el inicio de sesión. Hace falta un almacén de contraseñas como GNOME Keyring o KWallet: {error}.
+the_keyring_could_not_forget = El almacén de contraseñas no pudo olvidar el inicio de sesión: {error}.
 
 [look]
 gb = {size} GB
@@ -392,6 +397,7 @@ the_server_refused_the_sign_in = El servidor rechazó el inicio de sesión.
 the_server_could_not_sign_you = El servidor no pudo iniciar tu sesión. Inténtalo más tarde.
 is_missing_in = Falta {exe} en {folder}.
 the_game_could_not_be_started = No se pudo iniciar el juego: {error}.
+umu_or_wine_is_missing = El juego necesita umu-launcher o Wine para funcionar en Linux. Instala umu-launcher e inténtalo de nuevo.
 
 [rules]
 it_has_too_much_inside = contiene demasiado
@@ -434,6 +440,9 @@ this_file_cannot_be_read = No se puede leer este archivo.
 copy = Copiar
 show_in_folder = Mostrar en la carpeta
 delete = Eliminar
+nothing_opens_it = No se pudo abrir: {error}.
+copying_needs = instala wl-clipboard o xclip
+deleting_needs = instala gio o trash-cli
 
 [uninstall]
 remove_the_launcher_in_windows_settings = Quita el launcher en la Configuración de Windows, en Aplicaciones, Aplicaciones instaladas.
@@ -450,6 +459,7 @@ what_the_launcher_did_not_put = Lo que el launcher no puso en {folder} sigue ah�
 could_not_be_removed = No se pudo quitar {path}: {error}.
 windows_list_of_apps_could_not = No se pudo cambiar la lista de aplicaciones de Windows: {error}.
 links_could_not_be_removed = El launcher no pudo dejar de abrir los enlaces libretrv: {error}.
+you_can_delete_the_program = El launcher se ha eliminado. Ahora también puedes borrar su programa: {path}.
 
 [update]
 the_update_is_not_signed_by = La actualización no está firmada por los creadores del launcher.

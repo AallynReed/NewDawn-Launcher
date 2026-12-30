@@ -104,7 +104,17 @@ pub const LIT: Role = |colours| colours.lit;
 
 const ROUND: f32 = 0.0;
 
+#[cfg(windows)]
 pub const FONT: Font = Font::with_name("Segoe UI");
+#[cfg(not(windows))]
+pub const FONT: Font = Font::with_name(texts::LATIN);
+
+/// The font of the icons. Only Windows has this one; elsewhere the launcher brings its own, with the
+/// same places for them.
+#[cfg(windows)]
+pub const ICONS: Font = Font::with_name("Segoe MDL2 Assets");
+#[cfg(not(windows))]
+pub const ICONS: Font = Font::with_name("New Dawn Icons");
 
 /// The font of titles, which has Latin letters only.
 const TITLES: Font = Font { weight: Weight::Bold, ..Font::with_name("Chakra Petch") };
@@ -113,10 +123,12 @@ const TITLES: Font = Font { weight: Weight::Bold, ..Font::with_name("Chakra Petc
 const TITLE: f32 = 18.0;
 
 /// The fonts that the launcher brings along.
-pub const FONTS: [&[u8]; 3] = [
+pub const FONTS: &[&[u8]] = &[
     include_bytes!("../assets/fonts/ChakraPetch-Bold.ttf"),
     include_bytes!("../assets/fonts/Barlow-Regular.ttf"),
     include_bytes!("../assets/fonts/Barlow-SemiBold.ttf"),
+    #[cfg(not(windows))]
+    include_bytes!("../assets/fonts/NewDawnIcons.ttf"),
 ];
 
 /// The font of the language that is spoken.

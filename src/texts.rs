@@ -9,7 +9,9 @@ use std::fmt::Display;
 use std::sync::OnceLock;
 
 use serde::{Deserialize, Deserializer, Serialize};
+#[cfg(windows)]
 use winreg::RegKey;
+#[cfg(windows)]
 use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
 
 macro_rules! t {
@@ -95,6 +97,7 @@ impl Language {
     }
 
     /// The font of Windows that draws it as its readers expect.
+    #[cfg(windows)]
     pub fn font(self) -> &'static str {
         match self {
             Russian => "Segoe UI",
@@ -102,6 +105,19 @@ impl Language {
             Korean => "Malgun Gothic",
             Thai => "Leelawadee UI",
             Chinese => "Microsoft YaHei UI",
+            _ => LATIN,
+        }
+    }
+
+    /// The font that draws it on most desktops. Without it another one steps in.
+    #[cfg(not(windows))]
+    pub fn font(self) -> &'static str {
+        match self {
+            Russian => "Noto Sans",
+            Japanese => "Noto Sans CJK JP",
+            Korean => "Noto Sans CJK KR",
+            Thai => "Noto Sans Thai",
+            Chinese => "Noto Sans CJK SC",
             _ => LATIN,
         }
     }
@@ -142,7 +158,7 @@ impl Language {
 
     /// The language of a Windows tag such as `pt-BR`; one that is not here reads English.
     fn of_tag(tag: &str) -> Self {
-        match tag.split('-').next().unwrap_or_default().to_lowercase().as_str() {
+        match tag.split(['-', '_', '.']).next().unwrap_or_default().to_lowercase().as_str() {
             "de" => German,
             "es" => Spanish,
             "fr" => French,
@@ -157,6 +173,7 @@ impl Language {
     }
 
     /// The same for a Windows language number, whose low ten bits are the language.
+    #[cfg(windows)]
     fn of_number(number: u32) -> Self {
         match number & 0x3ff {
             0x04 => Chinese,
@@ -174,7 +191,8 @@ impl Language {
 
     /// The language that Windows shows itself in: the one its user chose, or else the one it was
     /// installed with.
-    pub fn of_windows() -> Self {
+    #[cfg(windows)]
+    pub fn of_system() -> Self {
         let chosen = RegKey::predef(HKEY_CURRENT_USER)
             .open_subkey(r"Control Panel\Desktop")
             .and_then(|key| key.get_value::<Vec<String>, _>("PreferredUILanguages"));
@@ -186,6 +204,14 @@ impl Language {
             .and_then(|key| key.get_value::<String, _>("InstallLanguage"));
         let number = first.ok().and_then(|number| u32::from_str_radix(&number, 16).ok());
         number.map_or(English, Self::of_number)
+    }
+
+    /// The language of the first of the variables that say it, in the order that programs heed.
+    #[cfg(not(windows))]
+    pub fn of_system() -> Self {
+        let said = |name: &&str| std::env::var(name).ok().filter(|tag| !tag.is_empty());
+        let tag = ["LC_ALL", "LC_MESSAGES", "LANG"].iter().find_map(said);
+        tag.map_or(English, |tag| Self::of_tag(&tag))
     }
 }
 
@@ -254,9 +280,9 @@ mod now {
 
 pub use now::{language, speak};
 
-/// Speaks `picked`, or as Windows does.
+/// Speaks `picked`, or as the system does.
 pub fn pick(picked: Option<Language>) {
-    speak(picked.unwrap_or_else(Language::of_windows));
+    speak(picked.unwrap_or_else(Language::of_system));
 }
 
 pub fn plain(key: &str) -> &'static str {
@@ -397,10 +423,13 @@ mod tests {
             ("zh-Hans-CN", Chinese),
             ("DE", German),
             ("nl-NL", English),
+            ("fr_CA.UTF-8", French),
+            ("C.UTF-8", English),
             ("", English),
         ] {
             assert_eq!(Language::of_tag(tag), language, "{tag}");
         }
+        #[cfg(windows)]
         for (number, language) in [(0x0409, English), (0x0816, Portuguese), (0x0413, English)] {
             assert_eq!(Language::of_number(number), language, "{number:x}");
         }

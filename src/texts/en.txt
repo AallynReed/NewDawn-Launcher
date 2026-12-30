@@ -97,6 +97,7 @@ make_the_account_on_the_website = Make your account on the website that has open
 powered_by_libretrv = Powered by LibreTRV
 the_open_source_server = The free, open source server that New Dawn is built on.
 source_code = Source code
+as_the_system = As the system
 
 [account]
 the_servers_answer_cannot_be_used = The server's answer cannot be used. Try again later.
@@ -355,10 +356,14 @@ cannot_be_written = {path} cannot be written: {error}.
 [install]
 the_launcher_is_not_among_windows = The launcher is not among Windows' installed apps: {error}.
 the_shortcuts_could_not_be_removed = The shortcuts could not be removed: {why}
+the_launcher_is_not_in_the_menu = The launcher is not in the applications menu: {error}.
+the_menu_still_has_the_launcher = The launcher could not be taken out of the applications menu: {error}.
 
 [kept]
 windows_could_not_keep_the_sign = Windows could not keep the sign-in: {error}.
 windows_could_not_forget_the_sign = Windows could not forget the sign-in: {error}.
+the_keyring_could_not_keep = The sign-in could not be kept. That needs a password store such as GNOME Keyring or KWallet: {error}.
+the_keyring_could_not_forget = The password store could not forget the sign-in: {error}.
 
 [look]
 gb = {size} GB
@@ -392,6 +397,7 @@ the_server_refused_the_sign_in = The server refused the sign-in.
 the_server_could_not_sign_you = The server could not sign you in. Try again later.
 is_missing_in = {exe} is missing in {folder}.
 the_game_could_not_be_started = The game could not be started: {error}.
+umu_or_wine_is_missing = The game needs umu-launcher or Wine to run on Linux. Install umu-launcher, then try again.
 
 [rules]
 it_has_too_much_inside = it has too much inside
@@ -434,6 +440,9 @@ this_file_cannot_be_read = This file cannot be read.
 copy = Copy
 show_in_folder = Show in folder
 delete = Delete
+nothing_opens_it = It could not be opened: {error}.
+copying_needs = install wl-clipboard or xclip
+deleting_needs = install gio or trash-cli
 
 [uninstall]
 remove_the_launcher_in_windows_settings = Remove the launcher in Windows' Settings, under Apps, Installed apps.
@@ -450,6 +459,7 @@ what_the_launcher_did_not_put = What the launcher did not put in {folder} is sti
 could_not_be_removed = {path} could not be removed: {error}.
 windows_list_of_apps_could_not = Windows' list of apps could not be changed: {error}.
 links_could_not_be_removed = The launcher could not stop opening libretrv: links: {error}.
+you_can_delete_the_program = The launcher is removed. You can now delete its program too: {path}.
 
 [update]
 the_update_is_not_signed_by = The update is not signed by the launcher's makers.

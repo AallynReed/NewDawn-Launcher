@@ -97,6 +97,7 @@ make_the_account_on_the_website = Создайте аккаунт на откр�
 powered_by_libretrv = Работает на LibreTRV
 the_open_source_server = Свободный сервер с открытым кодом, на котором построен New Dawn.
 source_code = Исходный код
+as_the_system = Как в системе
 
 [account]
 the_servers_answer_cannot_be_used = Ответ сервера не подходит. Попробуйте позже.
@@ -355,10 +356,14 @@ cannot_be_written = Не удаётся записать {path}: {error}.
 [install]
 the_launcher_is_not_among_windows = Лаунчера нет среди установленных приложений Windows: {error}.
 the_shortcuts_could_not_be_removed = Не удалось убрать ярлыки: {why}
+the_launcher_is_not_in_the_menu = Лаунчера нет в меню приложений: {error}.
+the_menu_still_has_the_launcher = Не удалось убрать лаунчер из меню приложений: {error}.
 
 [kept]
 windows_could_not_keep_the_sign = Windows не смогла сохранить вход: {error}.
 windows_could_not_forget_the_sign = Windows не смогла забыть вход: {error}.
+the_keyring_could_not_keep = Не удалось сохранить вход. Для этого нужно хранилище паролей, например GNOME Keyring или KWallet: {error}.
+the_keyring_could_not_forget = Хранилище паролей не смогло забыть вход: {error}.
 
 [look]
 gb = {size} ГБ
@@ -392,6 +397,7 @@ the_server_refused_the_sign_in = Сервер отказал во входе.
 the_server_could_not_sign_you = Сервер не смог выполнить вход. Попробуйте позже.
 is_missing_in = Нет {exe} в {folder}.
 the_game_could_not_be_started = Не удалось запустить игру: {error}.
+umu_or_wine_is_missing = Для запуска игры в Linux нужен umu-launcher или Wine. Установите umu-launcher и попробуйте ещё раз.
 
 [rules]
 it_has_too_much_inside = внутри слишком много всего
@@ -434,6 +440,9 @@ this_file_cannot_be_read = Не удаётся прочитать этот фа�
 copy = Копировать
 show_in_folder = Показать в папке
 delete = Удалить
+nothing_opens_it = Не удалось открыть: {error}.
+copying_needs = установите wl-clipboard или xclip
+deleting_needs = установите gio или trash-cli
 
 [uninstall]
 remove_the_launcher_in_windows_settings = Удалите лаунчер в параметрах Windows, в разделе "Приложения", "Установленные приложения".
@@ -450,6 +459,7 @@ what_the_launcher_did_not_put = То, что в {folder} поместил не �
 could_not_be_removed = Не удалось удалить {path}: {error}.
 windows_list_of_apps_could_not = Не удалось изменить список приложений Windows: {error}.
 links_could_not_be_removed = Лаунчер не смог перестать открывать ссылки libretrv: {error}.
+you_can_delete_the_program = Лаунчер удалён. Теперь можно удалить и саму программу: {path}.
 
 [update]
 the_update_is_not_signed_by = Обновление не подписано создателями лаунчера.

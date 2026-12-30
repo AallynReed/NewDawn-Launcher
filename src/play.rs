@@ -4,7 +4,9 @@
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command};
+use std::process::Child;
+#[cfg(windows)]
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -197,7 +199,7 @@ fn read_answer(status: u16, text: &str) -> Result<SignedIn, Refused> {
 
 enum Process {
     Own(Child),
-    /// One that an earlier launcher started.
+    /// One that an earlier launcher started, or on Linux the game itself rather than its starter.
     Found(Trace),
 }
 
@@ -287,10 +289,27 @@ impl Game {
             },
             Process::Found(trace) => trace.runs(),
         };
-        if !runs || self.since.elapsed() > TICKET_STAYS {
+        // Proton may have much to fetch before the game that reads it is there.
+        let starts = cfg!(not(windows)) && matches!(self.process, Process::Own(_));
+        if !runs || (!starts && self.since.elapsed() > TICKET_STAYS) {
             self.forget();
         }
         runs
+    }
+
+    /// Looks for the game itself behind what starts it. True when it is found just now.
+    #[cfg(not(windows))]
+    pub fn finds_itself(&mut self) -> bool {
+        let (Process::Own(_), Some(ticket)) = (&self.process, &self.ticket) else { return false };
+        let trace = crate::linux::game_with(ticket).and_then(|id| Trace::of(&self.name, id));
+        let Some(trace) = trace else { return false };
+        self.since = Instant::now();
+        if let Process::Own(mut starter) =
+            std::mem::replace(&mut self.process, Process::Found(trace))
+        {
+            std::thread::spawn(move || starter.wait());
+        }
+        true
     }
 
     pub fn id(&self) -> u32 {
@@ -351,8 +370,17 @@ pub fn start(
         None => None,
     };
     let file = write_ticket(own, &signed.ticket).map_err(failed)?;
-    let child =
-        Command::new(&exe).current_dir(folder).args(arguments(info, key.as_deref(), &file)).spawn();
+    #[cfg(windows)]
+    let mut command = Command::new(&exe);
+    #[cfg(not(windows))]
+    let mut command = match crate::linux::windows(&exe, own).map_err(failed) {
+        Ok(Some(command)) => command,
+        none => {
+            let _ = fs::remove_file(&file);
+            return Err(none.err().unwrap_or_else(|| t!("play.umu_or_wine_is_missing").into()));
+        }
+    };
+    let child = command.current_dir(folder).args(arguments(info, key.as_deref(), &file)).spawn();
     match child {
         Ok(child) => Ok(Game {
             name: signed.name.clone(),
@@ -373,12 +401,22 @@ fn arguments(info: &ServerInfo, key: Option<&Path>, ticket: &Path) -> Vec<String
         format!("[Auth] ServerAddress = {}", info.login),
         format!("[Auth] ChannelId = {CHANNEL}"),
         format!("[AuthServer] Address = {}", info.game),
-        format!("[User] Ticket = {}", ticket.display()),
+        format!("[User] Ticket = {}", for_game(ticket)),
     ];
     if let Some(key) = key {
-        settings.push(format!("[KeyExchange] PublicKeyFile = {}", key.display()));
+        settings.push(format!("[KeyExchange] PublicKeyFile = {}", for_game(key)));
     }
     settings.into_iter().flat_map(|setting| ["-C".to_owned(), setting]).collect()
+}
+
+#[cfg(windows)]
+fn for_game(path: &Path) -> String {
+    path.display().to_string()
+}
+
+#[cfg(not(windows))]
+fn for_game(path: &Path) -> String {
+    crate::linux::for_windows(path)
 }
 
 fn write_ticket(own: &Path, ticket: &Ticket) -> std::io::Result<PathBuf> {
@@ -453,6 +491,7 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
     #[test]
     fn the_game_gets_one_setting_per_argument() {
         let given =
@@ -522,6 +561,40 @@ mod tests {
         assert!(told.contains("client.exe"));
         fs::remove_file(dir.path().join(EXE)).unwrap();
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_game_ends_before_what_started_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let ticket = dir.path().join("sign-in-1.txt");
+        fs::write(&ticket, "ticket").unwrap();
+        let sleeps = |seconds: &str| std::process::Command::new("sleep").arg(seconds).spawn();
+        let mut game = Game {
+            name: "a".into(),
+            process: Process::Own(sleeps("20").unwrap()),
+            ticket: Some(ticket.clone()),
+            since: Instant::now().checked_sub(TICKET_STAYS * 2).unwrap(),
+            crashed: false,
+        };
+        assert!(!game.finds_itself() && game.runs());
+        assert!(ticket.exists(), "the game has not read it yet");
+        // It takes what it is given as the game does, and waits.
+        let mut itself = std::process::Command::new("sh");
+        let given = format!("[User] Ticket = {}", for_game(&ticket));
+        std::os::unix::process::CommandExt::arg0(&mut itself, "game.exe");
+        let itself = itself.args(["-C", "-c", "read _", &given]);
+        let mut itself = itself.stdin(std::process::Stdio::piped()).spawn().unwrap();
+        while !game.finds_itself() {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(game.id(), itself.id());
+        assert!(game.runs() && !game.finds_itself());
+        assert!(ticket.exists(), "it has just started");
+        itself.kill().unwrap();
+        itself.wait().unwrap();
+        assert!(!game.runs(), "though its starter still runs");
+        assert!(!ticket.exists());
     }
 
     #[test]

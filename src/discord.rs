@@ -1,18 +1,46 @@
-//! The status that Discord shows while a game runs, over the pipe that Discord has on this PC.
+//! The status that Discord shows while a game runs, over the pipe that Discord has on this PC,
+//! which on Linux is a socket.
 
-use std::fs::{File, OpenOptions};
+#[cfg(windows)]
+use std::fs::{File as Stream, OpenOptions};
 use std::io::{self, Read, Write};
+#[cfg(not(windows))]
+use std::os::unix::net::UnixStream as Stream;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::Duration;
 
 use serde_json::{Value, json};
 
 /// Discord's pipes, with a number from 0 to 9 after it.
-#[cfg(not(test))]
-pub const PIPE: &str = r"\\.\pipe\discord-ipc-";
+#[cfg(all(windows, not(test)))]
+fn pipes() -> Vec<String> {
+    vec![r"\\.\pipe\discord-ipc-".into()]
+}
+
+/// The same for the sockets, of which a Discord from Flatpak or Snap has its own.
+#[cfg(not(any(windows, test)))]
+fn pipes() -> Vec<String> {
+    let at = ["XDG_RUNTIME_DIR", "TMPDIR"].iter().find_map(std::env::var_os);
+    let at = at.map_or_else(|| "/tmp".into(), std::path::PathBuf::from);
+    let inside = ["", "app/com.discordapp.Discord", "snap.discord"];
+    inside.map(|inside| at.join(inside).join("discord-ipc-").display().to_string()).into()
+}
+
 /// Never the real ones.
 #[cfg(test)]
-pub const PIPE: &str = r"\\.\pipe\libretrv-launcher-no-discord-";
+fn pipes() -> Vec<String> {
+    Vec::new()
+}
+
+#[cfg(windows)]
+fn connect(pipe: &str) -> io::Result<Stream> {
+    OpenOptions::new().read(true).write(true).open(pipe)
+}
+
+#[cfg(not(windows))]
+fn connect(pipe: &str) -> io::Result<Stream> {
+    Stream::connect(pipe)
+}
 
 /// How often it is told again, or looked for when it is not there.
 const AGAIN: Duration = Duration::from_secs(15);
@@ -51,7 +79,7 @@ impl Discord {
         self.now.clone_from(&status);
         let say = self.say.get_or_insert_with(|| {
             let (say, hear) = mpsc::channel();
-            std::thread::spawn(move || run(&hear, PIPE, AGAIN));
+            std::thread::spawn(move || run(&hear, &pipes(), AGAIN));
             say
         });
         let _ = say.send(status);
@@ -64,7 +92,7 @@ impl Discord {
 }
 
 /// Keeps Discord showing the last status heard, until the launcher ends.
-fn run(hear: &Receiver<Option<Status>>, pipe: &str, again: Duration) {
+fn run(hear: &Receiver<Option<Status>>, pipes: &[String], again: Duration) {
     let mut wanted: Option<Status> = None;
     let mut open: Option<(String, Pipe)> = None;
     loop {
@@ -74,7 +102,7 @@ fn run(hear: &Receiver<Option<Status>>, pipe: &str, again: Duration) {
                     open = None;
                 }
                 if open.is_none() {
-                    open = Pipe::find(pipe, &status.app).map(|pipe| (status.app.clone(), pipe));
+                    open = Pipe::find(pipes, &status.app).map(|pipe| (status.app.clone(), pipe));
                 }
                 if let Some((_, pipe)) = &mut open
                     && pipe.show(Some(&status.server)).is_err()
@@ -102,16 +130,16 @@ fn run(hear: &Receiver<Option<Status>>, pipe: &str, again: Duration) {
 
 /// An open pipe. Each thing said is answered before the next is.
 struct Pipe {
-    file: File,
+    file: Stream,
     said: u64,
 }
 
 impl Pipe {
     /// The first of the pipes that answers.
-    fn find(pipe: &str, app: &str) -> Option<Self> {
-        (0..10).find_map(|number| {
-            let file = OpenOptions::new().read(true).write(true).open(format!("{pipe}{number}"));
-            let mut pipe = Self { file: file.ok()?, said: 0 };
+    fn find(pipes: &[String], app: &str) -> Option<Self> {
+        let all = pipes.iter().flat_map(|pipe| (0..10).map(move |n| format!("{pipe}{n}")));
+        all.into_iter().find_map(|pipe| {
+            let mut pipe = Self { file: connect(&pipe).ok()?, said: 0 };
             pipe.write(HELLO, &json!({ "v": 1, "client_id": app })).ok()?;
             pipe.answer().ok()?;
             Some(pipe)
@@ -163,13 +191,16 @@ impl Pipe {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(windows)]
     use std::io::{BufRead, BufReader};
+    #[cfg(windows)]
     use std::process::{Child, Command, Stdio};
 
     use super::*;
 
     /// A pipe that answers as Discord does, asks for a pong before it takes a status, and writes
     /// down what it hears.
+    #[cfg(windows)]
     const STAND_IN: &str = r#"
 $ErrorActionPreference = 'Stop'
 $pipe = New-Object IO.Pipes.NamedPipeServerStream($env:TRV_PIPE, 'InOut', 1)
@@ -199,11 +230,13 @@ try {
 } catch [IO.EndOfStreamException] { [Console]::Out.WriteLine('closed') }
 "#;
 
+    #[cfg(windows)]
     struct StandIn {
         child: Child,
         said: std::io::Lines<BufReader<std::process::ChildStdout>>,
     }
 
+    #[cfg(windows)]
     impl StandIn {
         fn new(pipe: &str) -> Self {
             let mut child = Command::new("powershell.exe")
@@ -221,7 +254,9 @@ try {
         fn next(&mut self) -> String {
             self.said.next().unwrap().unwrap()
         }
+    }
 
+    impl StandIn {
         fn heard(&mut self) -> (u32, Value) {
             let line = self.next();
             let (kind, body) = line.split_once(' ').unwrap();
@@ -229,6 +264,7 @@ try {
         }
     }
 
+    #[cfg(windows)]
     impl Drop for StandIn {
         fn drop(&mut self) {
             let _ = self.child.kill();
@@ -236,14 +272,92 @@ try {
         }
     }
 
+    #[cfg(windows)]
+    fn place(name: &str) -> String {
+        format!(r"\\.\pipe\libretrv-test-{name}{}-", std::process::id())
+    }
+
+    #[cfg(not(windows))]
+    fn place(name: &str) -> String {
+        let name = format!("libretrv-test-{name}{}-", std::process::id());
+        std::env::temp_dir().join(name).display().to_string()
+    }
+
+    /// The same as a socket.
+    #[cfg(not(windows))]
+    struct StandIn {
+        path: String,
+        said: mpsc::Receiver<String>,
+        open: std::sync::Arc<std::sync::Mutex<Option<Stream>>>,
+    }
+
+    #[cfg(not(windows))]
+    impl StandIn {
+        fn new(path: &str) -> Self {
+            let _ = std::fs::remove_file(path);
+            let listens = std::os::unix::net::UnixListener::bind(path).unwrap();
+            let (say, said) = mpsc::channel();
+            let open = std::sync::Arc::new(std::sync::Mutex::new(None));
+            let keep = open.clone();
+            std::thread::spawn(move || {
+                let (stream, _) = listens.accept().unwrap();
+                *keep.lock().unwrap() = stream.try_clone().ok();
+                if Self::answer(stream, &say).is_err() {
+                    let _ = say.send("closed".into());
+                }
+            });
+            Self { path: path.to_owned(), said, open }
+        }
+
+        fn answer(mut stream: Stream, said: &mpsc::Sender<String>) -> io::Result<()> {
+            fn hear(stream: &mut Stream, said: &mpsc::Sender<String>) -> io::Result<Value> {
+                let mut head = [[0; 4]; 2];
+                stream.read_exact(head.as_flattened_mut())?;
+                let [kind, long] = head.map(u32::from_le_bytes);
+                let mut body = vec![0; long as usize];
+                stream.read_exact(&mut body)?;
+                let _ = said.send(format!("{kind} {}", String::from_utf8_lossy(&body)));
+                Ok(serde_json::from_slice(&body)?)
+            }
+            fn say(stream: &mut Stream, kind: u32, body: &Value) -> io::Result<()> {
+                let body = body.to_string();
+                stream.write_all(&kind.to_le_bytes())?;
+                stream.write_all(&(body.len() as u32).to_le_bytes())?;
+                stream.write_all(body.as_bytes())
+            }
+            hear(&mut stream, said)?;
+            say(&mut stream, FRAME, &json!({ "evt": "READY", "nonce": null }))?;
+            loop {
+                let asked = hear(&mut stream, said)?;
+                say(&mut stream, PING, &json!({ "ping": 1 }))?;
+                hear(&mut stream, said)?;
+                say(&mut stream, FRAME, &json!({ "nonce": asked["nonce"] }))?;
+            }
+        }
+
+        fn next(&mut self) -> String {
+            self.said.recv_timeout(Duration::from_secs(10)).unwrap()
+        }
+    }
+
+    #[cfg(not(windows))]
+    impl Drop for StandIn {
+        fn drop(&mut self) {
+            if let Some(open) = self.open.lock().unwrap().take() {
+                let _ = open.shutdown(std::net::Shutdown::Both);
+            }
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+
     #[test]
     fn the_status_is_shown_and_taken_away() {
-        let pipe = format!(r"\\.\pipe\libretrv-test-{}-", std::process::id());
+        let pipe = place("");
         let mut there = StandIn::new(&format!("{pipe}3"));
         let (say, hear) = mpsc::channel();
         let run = std::thread::spawn({
             let pipe = pipe.clone();
-            move || run(&hear, &pipe, Duration::from_millis(200))
+            move || run(&hear, &[pipe], Duration::from_millis(200))
         });
         let app = "123456789012345678".to_owned();
         say.send(Some(Status { app: app.clone(), server: "Example".into() })).unwrap();
@@ -271,12 +385,12 @@ try {
 
     #[test]
     fn it_waits_for_a_discord_that_starts_later() {
-        let pipe = format!(r"\\.\pipe\libretrv-test-later-{}-", std::process::id());
+        let pipe = place("later-");
         let (say, hear) = mpsc::channel();
         say.send(Some(Status { app: "1".repeat(18), server: "A".into() })).unwrap();
         let run = std::thread::spawn({
             let pipe = pipe.clone();
-            move || run(&hear, &pipe, Duration::from_millis(50))
+            move || run(&hear, &[pipe], Duration::from_millis(50))
         });
         std::thread::sleep(Duration::from_millis(200));
         let mut there = StandIn::new(&format!("{pipe}0"));

@@ -184,7 +184,7 @@ pub fn eye<'a>(shut: bool, press: Message, tab: bool) -> Part<'a> {
     } else {
         (EYE_SHUT, t!("view.hide_the_login_name"))
     };
-    let icon = look::label(icon).size(16).font(iced::Font::with_name("Segoe MDL2 Assets"));
+    let icon = look::label(icon).size(16).font(look::ICONS);
     let eye = button(icon).padding([8, 6]).style(look::link).on_press(press);
     hint(reach(eye, tab), does)
 }
@@ -308,7 +308,7 @@ fn accounts(app: &Launcher) -> Part<'_> {
         let press = ready.then_some(Message::PlayTogether);
         plain(t!("view.play_together", together), press)
     });
-    let arrange = app.games.len() > 1;
+    let arrange = cfg!(windows) && app.games.len() > 1;
     let arrange = arrange.then(|| link(t!("view.arrange_the_windows"), Message::Arrange));
     let add = match (app.takes_network(), app.knows_network()) {
         (false, _) => Some(Message::AddAccount),
@@ -513,7 +513,7 @@ fn help<'a>(app: &Launcher) -> Option<Part<'a>> {
 pub const REFRESH: &str = "\u{e72c}";
 
 fn refresh(app: &Launcher) -> Part<'_> {
-    let icon = look::label(REFRESH).size(16).font(iced::Font::with_name("Segoe MDL2 Assets"));
+    let icon = look::label(REFRESH).size(16).font(look::ICONS);
     let press = app.may_refresh().then_some(Message::Refresh);
     let button = button(icon).padding([8, 6]).style(look::link).on_press_maybe(press);
     hint(reach(button, true), t!("view.refresh"))
@@ -615,10 +615,20 @@ fn choice<'a, T: Copy + PartialEq>(
     column![words(said, 13.0, look::INK_2), row(all).spacing(6).wrap()].spacing(4).into()
 }
 
+#[cfg(windows)]
+fn as_system() -> &'static str {
+    t!("view.as_windows")
+}
+
+#[cfg(not(windows))]
+fn as_system() -> &'static str {
+    t!("view.as_the_system")
+}
+
 /// The languages by their own names, so that anyone finds theirs.
 fn languages(app: &Launcher) -> Part<'_> {
     let now = app.settings.language;
-    let windows = tab(t!("view.as_windows"), now.is_none(), Message::Language(None));
+    let windows = tab(as_system(), now.is_none(), Message::Language(None));
     let all = texts::ALL.into_iter().map(|one| {
         let name = look::label(one.name()).size(15).font(iced::Font::with_name(one.font()));
         let button = button(name).padding([7, 16]).style(look::tab(now == Some(one)));
@@ -639,7 +649,7 @@ fn settings(app: &Launcher) -> Part<'_> {
         None => row![choose, check].spacing(10).into(),
     };
     let shades = [
-        (t!("view.as_windows"), Shade::Windows),
+        (as_system(), Shade::Windows),
         (t!("view.dark"), Shade::Dark),
         (t!("view.light"), Shade::Light),
     ];

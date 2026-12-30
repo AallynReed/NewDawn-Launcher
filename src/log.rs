@@ -75,14 +75,25 @@ pub fn end(text: &str, most: usize) -> &str {
     last.split_once('\n').map_or("", |(_, whole)| whole)
 }
 
+#[cfg(windows)]
+const HOME: &str = "USERPROFILE";
+#[cfg(windows)]
+const USER: &str = "USERNAME";
+#[cfg(not(windows))]
+const HOME: &str = "HOME";
+#[cfg(not(windows))]
+const USER: &str = "USER";
+
 /// [`clean`] for what leaves this PC: also without every user's folder, the names of the Windows
 /// user and the PC, mail addresses, what follows a `?` in a web address, and what looks like a key.
 pub fn scrub(text: &str, names: &[&str]) -> String {
     let mut text = without_users(&clean(text, names));
     // The folder's name is often not the user's.
-    let folder = std::env::var("USERPROFILE").unwrap_or_default();
+    let folder = std::env::var(HOME).unwrap_or_default();
     let folder = folder.rsplit(['\\', '/']).find(|part| !part.is_empty()).map(str::to_owned);
-    let own = ["USERNAME", "COMPUTERNAME"].into_iter().filter_map(|name| std::env::var(name).ok());
+    let own = [USER, "COMPUTERNAME"].into_iter().filter_map(|name| std::env::var(name).ok());
+    #[cfg(not(windows))]
+    let own = own.chain(sysinfo::System::host_name().ok());
     for name in own.chain(folder).filter(|name| !name.trim().is_empty()) {
         text = replace(&text, &name, "(user)", true);
     }
@@ -139,7 +150,11 @@ fn without_users(text: &str) -> String {
 /// the Windows user's folder.
 pub fn clean(text: &str, names: &[&str]) -> String {
     let mut text = text.to_owned();
-    for (folder, short) in [("LOCALAPPDATA", "%LOCALAPPDATA%"), ("USERPROFILE", "%USERPROFILE%")] {
+    #[cfg(windows)]
+    let folders = [("LOCALAPPDATA", "%LOCALAPPDATA%"), ("USERPROFILE", "%USERPROFILE%")];
+    #[cfg(not(windows))]
+    let folders = [("HOME", "~")];
+    for (folder, short) in folders {
         if let Some(path) = std::env::var(folder).ok().filter(|path| path.len() > 3) {
             text = replace(&text, &path, short, false);
         }
@@ -209,8 +224,9 @@ mod tests {
         );
         assert_eq!(clean("in D:/G/Accounts/zoe game."), "in D:/G/Accounts/(account).");
         assert_eq!(clean("Ünï x"), "Ünï (account)");
-        let home = std::env::var("USERPROFILE").unwrap();
-        assert_eq!(clean(&format!(r"{home}\Desktop")), r"%USERPROFILE%\Desktop");
+        let home = std::env::var(HOME).unwrap();
+        let short = if cfg!(windows) { "%USERPROFILE%" } else { "~" };
+        assert_eq!(clean(&format!(r"{home}\Desktop")), format!(r"{short}\Desktop"));
     }
 
     #[test]
@@ -226,10 +242,10 @@ mod tests {
             "in /Users/(user)/x, C:/Users/(user)\nnext"
         );
         assert_eq!(scrub(r"C:\\Users\\Zoe\\x"), r"C:\\Users\\(user)\\x");
-        let home = std::env::var("USERPROFILE").unwrap();
-        let folder = home.rsplit('\\').next().unwrap();
+        let home = std::env::var(HOME).unwrap();
+        let folder = home.rsplit(['\\', '/']).next().unwrap();
         assert_eq!(scrub(&format!("of {folder}.")), "of (user).");
-        let user = std::env::var("USERNAME").unwrap();
+        let user = std::env::var(USER).unwrap();
         assert_eq!(scrub(&format!("{user}, said {user}")), "(user), said (user)");
         assert_eq!(scrub("mail zoe@example.org now"), "mail (left out) now");
         assert_eq!(

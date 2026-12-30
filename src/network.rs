@@ -1028,7 +1028,7 @@ pub fn hidden(name: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use crate::app::tests::{press, ready};
 
@@ -1230,8 +1230,12 @@ mod tests {
         assert_eq!(launcher.network.step, Some(Step::Join));
     }
 
+    /// The PC has one such sign-in, so tests that save or forget it take turns.
+    pub static ALONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn the_sign_in_of_the_launcher_before_is_kept() {
+        let _alone = ALONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let own = tempfile::tempdir().unwrap();
         let site = site().unwrap();
         let user = format!("old-{}", std::process::id());

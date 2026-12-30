@@ -97,6 +97,7 @@ make_the_account_on_the_website = 请在打开的网站上创建账号，然后�
 powered_by_libretrv = 由 LibreTRV 驱动
 the_open_source_server = New Dawn 所基于的免费开源服务器。
 source_code = 源代码
+as_the_system = 跟随系统
 
 [account]
 the_servers_answer_cannot_be_used = 服务器的回复无法使用。请稍后再试。
@@ -355,10 +356,14 @@ cannot_be_written = 无法写入 {path}：{error}。
 [install]
 the_launcher_is_not_among_windows = 启动器未列入 Windows 的已安装应用：{error}。
 the_shortcuts_could_not_be_removed = 无法移除快捷方式：{why}
+the_launcher_is_not_in_the_menu = 启动器未列入应用程序菜单：{error}。
+the_menu_still_has_the_launcher = 无法将启动器从应用程序菜单中移除：{error}。
 
 [kept]
 windows_could_not_keep_the_sign = Windows 无法保存登录信息：{error}。
 windows_could_not_forget_the_sign = Windows 无法清除登录信息：{error}。
+the_keyring_could_not_keep = 无法保存登录信息。这需要 GNOME Keyring 或 KWallet 之类的密码存储：{error}。
+the_keyring_could_not_forget = 密码存储无法清除登录信息：{error}。
 
 [look]
 gb = {size} GB
@@ -392,6 +397,7 @@ the_server_refused_the_sign_in = 服务器拒绝了登录。
 the_server_could_not_sign_you = 服务器无法让你登录。请稍后再试。
 is_missing_in = {folder} 中缺少 {exe}。
 the_game_could_not_be_started = 无法启动游戏：{error}。
+umu_or_wine_is_missing = 在 Linux 上运行游戏需要 umu-launcher 或 Wine。请安装 umu-launcher，然后重试。
 
 [rules]
 it_has_too_much_inside = 其中内容过多
@@ -434,6 +440,9 @@ this_file_cannot_be_read = 无法读取此文件。
 copy = 复制
 show_in_folder = 在文件夹中显示
 delete = 删除
+nothing_opens_it = 无法打开：{error}。
+copying_needs = 请安装 wl-clipboard 或 xclip
+deleting_needs = 请安装 gio 或 trash-cli
 
 [uninstall]
 remove_the_launcher_in_windows_settings = 请在 Windows 设置的"应用"、"安装的应用"中移除启动器。
@@ -450,6 +459,7 @@ what_the_launcher_did_not_put = {folder} 中不是由启动器放入的内容仍
 could_not_be_removed = 无法移除 {path}：{error}。
 windows_list_of_apps_could_not = 无法更改 Windows 的应用列表：{error}。
 links_could_not_be_removed = 启动器无法停止打开 libretrv: 链接：{error}。
+you_can_delete_the_program = 启动器已移除。现在也可以删除它的程序：{path}。
 
 [update]
 the_update_is_not_signed_by = 此更新没有启动器作者的签名。
