@@ -1,7 +1,7 @@
 //! What the player reads, in every language: one file each in `texts`, with the same keys.
 //!
 //! `t!("view.play")` is a text, `t!("view.ready_as", name = label)` one with its `{name}` filled
-//! in, and `many!(count, "mods_view.updates", count)` the form for that many of the ones that `|`
+//! in, and `many!(count, "explorer.files", count)` the form for that many of the ones that `|`
 //! parts. `^` in Thai, which has no spaces between words, is where a line may break.
 
 use std::collections::HashMap;

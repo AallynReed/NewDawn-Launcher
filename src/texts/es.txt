@@ -275,7 +275,6 @@ years = {count} año|{count} años
 [app]
 the_launchers_settings_were_damaged_so = Los ajustes del launcher estaban dañados, así que empieza con otros nuevos. Vuelve a elegir la carpeta del juego en Ajustes.
 title = Launcher de {name}
-only_tmod_zip_and_tpack_files = Solo se aceptan archivos .tmod, .zip y .tpack; los demás se dejan fuera.
 this_server_does_not_hand_out = Este servidor no reparte los archivos del juego. Elige en Ajustes la carpeta que los tiene.
 sign_in_again_to_play = Inicia sesión de nuevo para jugar.
 this_launcher_stays_signed_in = Este launcher mantiene la sesión iniciada.
@@ -286,130 +285,55 @@ the_mods_could_not_be_checked = No se pudieron comprobar los mods.
 the_server = El servidor
 close_the_game_first_then_update = Cierra primero el juego y luego actualízalo.
 the_windows_could_not_be_arranged = No se pudieron ordenar las ventanas: {why}
-trove_mods = Archivos de mods
 another_servers_game_is_there_choose = Ahí está el juego de otro servidor. Elige una carpeta propia.
 the_updated_launcher_did_not_start = El launcher actualizado no se inició: {error}.
 the_game_of_crashed = El juego de {name} falló y se cerró.
 the_game_of_closed_right_after = El juego de {name} se cerró nada más empezar.
 
 [mods]
-popular = Populares
-downloads = Descargas
-updated = Actualizados
-new = Nuevos
-name = Nombre
-likes = Me gusta
-not_in_the_game_so_left = No está en el juego, así que se deja fuera: {gone}.
-that_stopped_halfway = Eso se paró a medias.
-this_modpack_has_no_mods_yet = Este paquete aún no tiene mods.
-not_allowed_on_this_server = No se permite en este servidor.
-not_allowed_on_this_server_why = No se permite en este servidor. {why}
-not_every_rule_of_the_server = No se comprobaron todas las reglas del servidor. {why}
 the_list_of_mods_cannot_be = No se puede leer la lista de mods.
-could_not_be_turned_on = No se pudo activar {name}: {why}
 could_not_be_turned_off = No se pudo desactivar {name}: {why}
-the_locked_mods_could_not_be = No se pudieron conservar los mods bloqueados: {error}.
-locked_so_not_changed = Bloqueados, así que no cambian: {stayed}.
-the_locks_of_the_mods_are = Se perdieron los bloqueos de los mods: {why}.
 that_did_not_work = Eso no funcionó.
 the_mod_manager_does_not_know = El gestor de mods no sabe hacer eso.
-no_answer_came = No llegó respuesta.
-pack_installed = {count} mod instalado.|{count} mods instalados.
-older_copies = {count} copia anterior fue a la carpeta mods\disabled.|{count} copias anteriores fueron a la carpeta mods\disabled.
+the_mods_hub_cannot_be_reached = No se puede llegar al Mods hub: {error}.
+the_mods_hubs_answer_cannot_be = No se puede leer la respuesta del Mods hub.
+the_mods_hub_answered_with_an = El Mods hub respondió con un error: {status}.
 
-[mods_view]
-install_the_game_first_then_add = Instala primero el juego y luego añade mods aquí.
-changes_show_up_the_next_time = Los cambios se ven la próxima vez que empiece el juego.
-is_removed = {name} se ha quitado.
-undo = Deshacer
-shared_mods = Mods comunes
-use_the_shared_mods_instead = Usar los mods comunes
-copying_the_mods = Copiando los mods
-give_it_mods_of_its_own = Darle mods propios
-plays_with_the_shared_mods = {name} juega con los mods comunes.
-its_own_mods_start_as_a = Sus mods propios empiezan como copia de los comunes.
-installed = Instalados
-mods_hub = Mods hub
-modpacks = Paquetes
-trovesaurus = Trovesaurus
-update_all = Actualizar todos
-add_files = Añadir archivos
-share = Compartir
-search_by_name_or_author = Buscar por nombre o autor
-search = Buscar
-profile = Perfil
-none_yet = Aún ninguno
-delete = Eliminar
-name_for_these_mods = Nombre del perfil
-save = Guardar
-keep_which_mods_are_on_now = Guardar como perfil qué mods están activados ahora
-delete_this_profile_the_mods_stay = Eliminar este perfil; los mods se quedan
-sort_by = Ordenar por
-name = Nombre
-author = Autor
-newest = Más nuevos
-show = Mostrar
-all = Todos
-all_on = Activar todos
-all_off = Desactivar todos
-reading_the_mods = Leyendo los mods.
-no_mods_yet_find_some_under = Aún no hay mods. Busca alguno en Mods hub o Trovesaurus, o suelta archivos de mods aquí.
-changes_the_same_files_as = Cambia los mismos archivos que {clashes}.
-by = de {author}
-working = Un momento
-update = Actualizar
-accounts = Cuentas
-turn_off = Desactivar
-turn_on = Activar
-from_steam = De Steam
-unlock = Desbloquear
-let_this_mod_be_updated_again = Permitir que este mod se actualice otra vez
-lock = Bloquear
-keep_this_version_the_mod_is = Conservar esta versión: el mod no se actualiza
-remove = Quitar
-off = Desactivado
-locked = Bloqueado
-looking = Buscando.
-nothing_matches_that = Nada coincide con eso.
-page_of = Página {page} de {pages}
-previous = Anterior
-next = Siguiente
-installing = Instalando
-install = Instalar
-details = Detalles
-which_one = ¿Cuál?
-mods = Mods
+[explorer]
+game_files = Archivos del juego
+could_not_be_read = No se pueden leer los archivos del juego: {why}
+install_the_game_first = Instala primero el juego y luego explora aquí sus archivos.
+nothing_found = No se ha encontrado nada.
+reading = Leyendo los archivos del juego.
+read_again = Leer de nuevo
+search = Buscar archivos
+found = {count} archivo encontrado|{count} archivos encontrados
+select_found = Seleccionar encontrados
+select_all = Seleccionar todo
+collapse = Contraer
+files = {count} archivo|{count} archivos
+extracting = Extrayendo: {done} de {total}.
+stop = Parar
+selected = {count} archivo seleccionado, {size}|{count} archivos seleccionados, {size}
+open_the_folder = Abrir la carpeta
+clear = Quitar selección
+extract = Extraer en una carpeta
+extracted = {count} archivo extraído.|{count} archivos extraídos.
+kept = {count} archivo ya estaba allí con otro contenido y se queda como está.|{count} archivos ya estaban allí con otro contenido y se quedan como están.
+stopped = Parado.
+pick_a_folder_outside = Elige una carpeta fuera de la del juego.
+is_broken = {file} está dañado. Comprueba los archivos del juego en los ajustes.
+
+[tabs]
 screenshots = Capturas
 play = Jugar
 launcher_is_out = Ha salido el launcher {version}.
 update_it_now = Actualizarlo ahora
 server = Servidor
-by_downloads = de {author}, {count} descarga|de {author}, {count} descargas
-pack_of = {count} mod|{count} mods
-updates = {count} actualización|{count} actualizaciones
 
 [apart]
 the_accounts_own_mods_could_not = No se pudieron preparar los mods propios de la cuenta: {error}.
 the_game_could_not_be_set = No se pudo preparar el juego sin mods: {error}.
-
-[assign]
-cannot_be_read = No se puede leer {title}: {why}.
-it_has_no_mods_inside = no contiene mods
-inside_is_not_a_mod = "{inner}" dentro no es un mod
-that_is_not_a_mod_file = Eso no es un archivo de mod.
-was_not_added = No se añadió {name}: {why}.
-who_plays_with = ¿Quién juega con {title}?
-shared_mods = Mods comunes
-through_the_shared_mods = {account}, con los mods comunes
-which_gets_mods_of_its_own = {account}, que recibe mods propios: una copia de los comunes y este
-which_plays_with_the_shared_mods = {account}, que ahora juega con los mods comunes
-working = Un momento
-add = Añadir
-save = Guardar
-tick_at_least_one_or_go = Marca al menos una, o vuelve y quita el mod.
-back = Volver
-who_plays_with_files = ¿Quién juega con los mods de este archivo?|¿Quién juega con los mods de estos {count} archivos?
-who_plays_with_mods = ¿Quién juega con este mod?|¿Quién juega con estos {count} mods?
 
 [discord]
 playing_on = Jugando en {server}
@@ -438,6 +362,7 @@ windows_could_not_forget_the_sign = Windows no pudo olvidar el inicio de sesión
 
 [look]
 gb = {size} GB
+kb = {size} KB
 mb = {size} MB
 point = ,
 
@@ -468,13 +393,6 @@ the_server_could_not_sign_you = El servidor no pudo iniciar tu sesión. Inténta
 is_missing_in = Falta {exe} en {folder}.
 the_game_could_not_be_started = No se pudo iniciar el juego: {error}.
 
-[profiles]
-the_profiles_cannot_be_read = No se pueden leer los perfiles: {error}.
-the_profiles_in_cannot_be_read = No se pueden leer los perfiles de {file}: {error}.
-the_profiles_cannot_be_saved = No se pueden guardar los perfiles: {error}.
-a_profiles_name_has_1_to = El nombre de un perfil tiene de 1 a {longest} caracteres.
-there_can_be_profiles_delete_one = Puede haber {most} perfiles. Elimina uno primero.
-
 [rules]
 it_has_too_much_inside = contiene demasiado
 it_has_mods_too_deep_inside = contiene mods a demasiada profundidad
@@ -486,7 +404,7 @@ the_mods_could_not_be_checked = No se pudieron comprobar los mods: {error}.
 could_not_be_turned_off = {name} no se permite en este servidor y no se pudo desactivar: {error}. Cierra primero el juego.
 does_not_allow_so_it_is = {server} no permite {name}{why}, así que ahora está desactivado. Pulsa Jugar otra vez.
 and_more = {count} más
-does_not_allow_so_they_are = {server} no permite {names}, así que ahora están desactivados. La pestaña Mods dice por qué. Pulsa Jugar otra vez.
+does_not_allow_so_they_are = {server} no permite {names}, así que ahora están desactivados. Pulsa Jugar otra vez.
 
 [server]
 the_server_sent_details_that_this = El servidor envió datos que este launcher no puede usar.
@@ -500,48 +418,6 @@ the_server_cannot_be_reached = No se puede llegar al servidor: {other}.
 the_settings_could_not_be_saved = No se pudieron guardar los ajustes: {error}.
 that_folder_belongs_to_glyph_or = Esa carpeta es de Glyph o de Steam. Elige otra, para que tu juego normal se quede como está.
 the_launcher_did_not_put_the = El launcher no puso el juego en esa carpeta, así que no cambia nada en ella. Elige una carpeta vacía.
-
-[share]
-that_is_not_a_mod_code = Eso no es un código de mods.
-the_code_is_not_whole_copy = El código no está completo. Cópialo entero.
-the_code_names_something_that_is = El código nombra algo que no es un mod.
-a_code_has_1_to_mods = Un código tiene de 1 a {most} mods.
-the_mods_hub_cannot_be_reached = No se puede llegar al Mods hub: {error}.
-the_mods_hubs_answer_cannot_be = No se puede leer la respuesta del Mods hub.
-the_mods_hub_answered_with_an = El Mods hub respondió con un error: {status}.
-cannot_be_read = No se puede leer {name}: {error}.
-a_code_holds_mods_turn_some = En un código caben {most} mods. Desactiva algunos primero.
-the_mods_hub_answered = el Mods hub respondió con un error: {status}
-it_did_not_arrive_as_the = no llegó tal como lo tiene el Mods hub
-another_mod_in_the_game_has = otro mod del juego tiene el nombre de archivo {name}
-it_is_not_a_mod = no es un mod: {error}
-its_name_does_not_fit_a = su nombre no sirve para un archivo: {name}
-was_not_added = No se añadió {title}: {why}.
-is_not_allowed_on_this_server = {name} no se permite en este servidor.
-getting_the_mods_of_the_code = Obteniendo los mods del código.
-share_your_mods = Comparte tus mods
-asks_the_mods_hub_which_of = Pregunta al Mods hub cuáles de los mods activados tiene, y hace un código con ellos.
-copied = Copiado
-copy_the_code = Copiar el código
-the_mods_hub_has_none_of = El Mods hub no tiene ninguno de ellos.
-not_shared_as_they_are_not = No se comparten, porque no están en el Mods hub: {not}.
-asking_the_mods_hub = Preguntando al Mods hub
-make_a_code = Crear un código
-paste_a_code_here = Pega un código aquí
-use_a_code = Usa un código
-shows_its_mods_first_nothing_is = Muestra primero sus mods; no se añade nada hasta que tú lo digas.
-show_its_mods = Mostrar sus mods
-back = Volver
-in_the_game = En el juego
-instead_of_yours = {size}, en lugar del tuyo
-yours_is_locked_and_stays = El tuyo está bloqueado y se queda
-not_on_the_mods_hub_any = Ya no está en el Mods hub
-turn_them_on = Activarlos
-turn_my_other_mods_off = Desactivar mis otros mods
-added = {count} mod añadido, y están activados todos los del código que pueden estarlo.|{count} mods añadidos, y están activados todos los del código que pueden estarlo.
-a_code_for = Un código para {count} mod:|Un código para {count} mods:
-get = Obtener {count} mod, {size}|Obtener {count} mods, {size}
-the_mods_of_this_code = El mod de este código|Los {count} mods de este código
 
 [shots]
 could_not_be_read = No se pudo leer {folder}: {error}.
@@ -573,6 +449,7 @@ the_game_in_could_not_be = No se pudo quitar el juego de {folder}: {error}.
 what_the_launcher_did_not_put = Lo que el launcher no puso en {folder} sigue ahí.
 could_not_be_removed = No se pudo quitar {path}: {error}.
 windows_list_of_apps_could_not = No se pudo cambiar la lista de aplicaciones de Windows: {error}.
+links_could_not_be_removed = El launcher no pudo dejar de abrir los enlaces libretrv: {error}.
 
 [update]
 the_update_is_not_signed_by = La actualización no está firmada por los creadores del launcher.
@@ -594,21 +471,6 @@ sunfest = Festival del Sol
 shadowseve = Víspera Sombría
 turkeytopia = Pavotopía
 snowfest = Festival de la Nieve
-
-[link]
-a_web_page_asks = Un sitio web quiere darte mods
-get_the_pack = Nombra el paquete {name} del Mods hub.
-get_the_mods = Nombra {count} mod del Mods hub: {names}.|Nombra {count} mods del Mods hub: {names}.
-nothing_is_added_until = El launcher pregunta al Mods hub cuando digas que sí, y lo muestra antes de añadir nada.
-yes = Sí, mostrarlo
-no = No
-the_link_cannot_be_used = El enlace que se abrió no es para este launcher.
-install_the_game_first = Instala primero el juego y luego abre el enlace otra vez.
-pack = Paquete {name}
-get_it = Obtenerlo
-the_pack_is_gone = El Mods hub no tiene mods en este paquete.
-links_do_not_open = Windows no abre con el launcher los enlaces libretrv: {error}.
-links_could_not_be_removed = El launcher no pudo dejar de abrir los enlaces libretrv: {error}.
 
 [home]
 home = Inicio

@@ -275,7 +275,6 @@ years = {count} ปี
 [app]
 the_launchers_settings_were_damaged_so = การตั้งค่า^ของตัวเปิดเกม^เสียหาย จึงเริ่ม^ด้วยค่าใหม่ เลือกโฟลเดอร์เกม^ในตั้งค่า^อีกครั้ง
 title = ตัวเปิดเกม {name}
-only_tmod_zip_and_tpack_files = รับเฉพาะไฟล์ .tmod, .zip และ .tpack ไฟล์อื่น^ถูกข้ามไป
 this_server_does_not_hand_out = เซิร์ฟเวอร์นี้^ไม่ได้แจก^ไฟล์เกม เลือกโฟลเดอร์^ที่มีไฟล์^ในตั้งค่า
 sign_in_again_to_play = เข้าสู่ระบบ^อีกครั้ง^เพื่อเล่น
 this_launcher_stays_signed_in = ตัวเปิดเกมนี้^ยังอยู่ในระบบ
@@ -286,130 +285,55 @@ the_mods_could_not_be_checked = ตรวจม็อดไม่ได้
 the_server = เซิร์ฟเวอร์
 close_the_game_first_then_update = ปิดเกมก่อน แล้วจึงอัปเดต
 the_windows_could_not_be_arranged = จัดเรียงหน้าต่างไม่ได้: {why}
-trove_mods = ไฟล์ม็อด
 another_servers_game_is_there_choose = ที่นั่น^มีเกม^ของเซิร์ฟเวอร์อื่น เลือก^โฟลเดอร์แยก
 the_updated_launcher_did_not_start = ตัวเปิดเกม^ที่อัปเดตแล้ว^ไม่เริ่มทำงาน: {error}
 the_game_of_crashed = เกมของ {name} หยุดทำงาน
 the_game_of_closed_right_after = เกมของ {name} ปิดไป^ทันทีหลังเริ่ม
 
 [mods]
-popular = ยอดนิยม
-downloads = ดาวน์โหลด
-updated = อัปเดตล่าสุด
-new = ใหม่
-name = ชื่อ
-likes = ถูกใจ
-not_in_the_game_so_left = ไม่มีในเกม จึงข้ามไป: {gone}
-that_stopped_halfway = หยุดไปกลางคัน
-this_modpack_has_no_mods_yet = ชุดม็อดนี้^ยังไม่มีม็อด
-not_allowed_on_this_server = เซิร์ฟเวอร์นี้^ไม่อนุญาต
-not_allowed_on_this_server_why = เซิร์ฟเวอร์นี้^ไม่อนุญาต {why}
-not_every_rule_of_the_server = ตรวจกฎ^ของเซิร์ฟเวอร์^ได้ไม่ครบ {why}
 the_list_of_mods_cannot_be = อ่านรายการม็อดไม่ได้
-could_not_be_turned_on = เปิด {name} ไม่ได้: {why}
 could_not_be_turned_off = ปิด {name} ไม่ได้: {why}
-the_locked_mods_could_not_be = เก็บม็อดที่ล็อกไว้ไม่ได้: {error}
-locked_so_not_changed = ล็อกอยู่ จึงไม่ได้เปลี่ยน: {stayed}
-the_locks_of_the_mods_are = การล็อกม็อด^หายไป: {why}
 that_did_not_work = ไม่สำเร็จ
 the_mod_manager_does_not_know = ตัวจัดการม็อด^ทำสิ่งนี้ไม่ได้
-no_answer_came = ไม่มีคำตอบ^กลับมา
-pack_installed = ติดตั้งแล้ว {count} ม็อด
-older_copies = ย้ายสำเนาเก่า {count} ไฟล์^ไปที่โฟลเดอร์ mods\disabled แล้ว
+the_mods_hub_cannot_be_reached = ติดต่อ Mods hub ไม่ได้: {error}
+the_mods_hubs_answer_cannot_be = อ่านคำตอบ^ของ Mods hub ไม่ได้
+the_mods_hub_answered_with_an = Mods hub ตอบด้วย^ข้อผิดพลาด: {status}
 
-[mods_view]
-install_the_game_first_then_add = ติดตั้งเกมก่อน แล้วเพิ่มม็อด^ที่นี่
-changes_show_up_the_next_time = การเปลี่ยนแปลง^จะมีผล^เมื่อเริ่มเกม^ครั้งต่อไป
-is_removed = นำ {name} ออกแล้ว
-undo = เลิกทำ
-shared_mods = ม็อดร่วม
-use_the_shared_mods_instead = กลับไปใช้^ม็อดร่วม
-copying_the_mods = กำลังคัดลอกม็อด
-give_it_mods_of_its_own = ให้มี^ม็อดของตัวเอง
-plays_with_the_shared_mods = {name} เล่นด้วย^ม็อดร่วม
-its_own_mods_start_as_a = ม็อดของตัวเอง^เริ่มจาก^สำเนา^ของม็อดร่วม
-installed = ติดตั้งแล้ว
-mods_hub = Mods hub
-modpacks = ชุดม็อด
-trovesaurus = Trovesaurus
-update_all = อัปเดตทั้งหมด
-add_files = เพิ่มไฟล์
-share = แบ่งปัน
-search_by_name_or_author = ค้นหาตามชื่อหรือผู้สร้าง
-search = ค้นหา
-profile = โปรไฟล์
-none_yet = ยังไม่มี
-delete = ลบ
-name_for_these_mods = ชื่อของชุดม็อดนี้
-save = บันทึก
-keep_which_mods_are_on_now = เก็บม็อด^ที่เปิดอยู่ตอนนี้^เป็นโปรไฟล์
-delete_this_profile_the_mods_stay = ลบโปรไฟล์นี้ ม็อดยังอยู่
-sort_by = เรียงตาม
-name = ชื่อ
-author = ผู้สร้าง
-newest = ใหม่สุด
-show = แสดง
-all = ทั้งหมด
-all_on = เปิดทั้งหมด
-all_off = ปิดทั้งหมด
-reading_the_mods = กำลังอ่านม็อด
-no_mods_yet_find_some_under = ยังไม่มีม็อด หาได้ที่ Mods hub หรือ Trovesaurus หรือ^ลากไฟล์ม็อด^มาวางที่นี่
-changes_the_same_files_as = แก้ไฟล์เดียวกับ {clashes}
-by = โดย {author}
-working = กำลังทำ
-update = อัปเดต
-accounts = บัญชี
-turn_off = ปิดใช้
-turn_on = เปิดใช้
-from_steam = จาก Steam
-unlock = ปลดล็อก
-let_this_mod_be_updated_again = ให้ม็อดนี้^อัปเดตได้อีก
-lock = ล็อก
-keep_this_version_the_mod_is = เก็บเวอร์ชันนี้ไว้ ม็อดจะไม่อัปเดต
-remove = นำออก
-off = ปิดอยู่
-locked = ล็อกอยู่
-looking = กำลังหา
-nothing_matches_that = ไม่พบสิ่งที่ตรงกัน
-page_of = หน้า {page} จาก {pages}
-previous = ก่อนหน้า
-next = ถัดไป
-installing = กำลังติดตั้ง
-install = ติดตั้ง
-details = รายละเอียด
-which_one = เอาแบบไหน
-mods = ม็อด
+[explorer]
+game_files = ไฟล์เกม
+could_not_be_read = อ่านไฟล์เกมไม่ได้: {why}
+install_the_game_first = ติดตั้งเกมก่อน แล้วดูไฟล์ของเกม^ได้ที่นี่
+nothing_found = ไม่พบอะไร
+reading = กำลังอ่านไฟล์เกม
+read_again = อ่านอีกครั้ง
+search = ค้นหาไฟล์
+found = พบ {count} ไฟล์
+select_found = เลือกที่พบ
+select_all = เลือกทั้งหมด
+collapse = ยุบ
+files = {count} ไฟล์
+extracting = กำลังแตกไฟล์: {done} จาก {total}
+stop = หยุด
+selected = เลือกแล้ว {count} ไฟล์, {size}
+open_the_folder = เปิดโฟลเดอร์
+clear = ล้างที่เลือก
+extract = แตกไฟล์ลงโฟลเดอร์
+extracted = แตกไฟล์แล้ว {count} ไฟล์
+kept = มี {count} ไฟล์^อยู่แล้ว^แต่เนื้อหาต่างกัน จึงคงไว้^ตามเดิม
+stopped = หยุดแล้ว
+pick_a_folder_outside = เลือกโฟลเดอร์^ที่อยู่นอกโฟลเดอร์เกม
+is_broken = {file} เสียหาย ตรวจสอบไฟล์เกม^ในการตั้งค่า
+
+[tabs]
 screenshots = ภาพหน้าจอ
 play = เล่น
 launcher_is_out = ตัวเปิดเกม {version} ออกแล้ว
 update_it_now = อัปเดตเลย
 server = เซิร์ฟเวอร์
-by_downloads = โดย {author}, ดาวน์โหลด {count} ครั้ง
-pack_of = {count} ม็อด
-updates = {count} อัปเดต
 
 [apart]
 the_accounts_own_mods_could_not = เตรียม^ม็อดของบัญชีเอง^ไม่ได้: {error}
 the_game_could_not_be_set = เตรียม^เกมแบบไม่มีม็อด^ไม่ได้: {error}
-
-[assign]
-cannot_be_read = อ่าน {title} ไม่ได้: {why}
-it_has_no_mods_inside = ข้างใน^ไม่มีม็อด
-inside_is_not_a_mod = "{inner}" ข้างใน^ไม่ใช่ม็อด
-that_is_not_a_mod_file = นั่นไม่ใช่^ไฟล์ม็อด
-was_not_added = ไม่ได้เพิ่ม {name}: {why}
-who_plays_with = ใครเล่นด้วย {title}
-shared_mods = ม็อดร่วม
-through_the_shared_mods = {account} ผ่าน^ม็อดร่วม
-which_gets_mods_of_its_own = {account} จะได้^ม็อดของตัวเอง: สำเนา^ของม็อดร่วม^และม็อดนี้
-which_plays_with_the_shared_mods = {account} ตอนนี้เล่นด้วย^ม็อดร่วม
-working = กำลังทำ
-add = เพิ่ม
-save = บันทึก
-tick_at_least_one_or_go = ติ๊กอย่างน้อย^หนึ่งบัญชี หรือกลับไป^แล้วนำม็อดออก
-back = กลับ
-who_plays_with_files = ใครเล่นด้วย^ม็อดใน^ไฟล์ {count} ไฟล์นี้
-who_plays_with_mods = ใครเล่นด้วย^ม็อด {count} ตัวนี้
 
 [discord]
 playing_on = กำลังเล่นที่ {server}
@@ -438,6 +362,7 @@ windows_could_not_forget_the_sign = Windows ลืม^การเข้าส�
 
 [look]
 gb = {size} GB
+kb = {size} KB
 mb = {size} MB
 point = .
 
@@ -468,13 +393,6 @@ the_server_could_not_sign_you = เซิร์ฟเวอร์^พาคุ�
 is_missing_in = ไม่มี {exe} ใน {folder}
 the_game_could_not_be_started = เริ่มเกมไม่ได้: {error}
 
-[profiles]
-the_profiles_cannot_be_read = อ่านโปรไฟล์ไม่ได้: {error}
-the_profiles_in_cannot_be_read = อ่านโปรไฟล์ใน {file} ไม่ได้: {error}
-the_profiles_cannot_be_saved = บันทึกโปรไฟล์ไม่ได้: {error}
-a_profiles_name_has_1_to = ชื่อโปรไฟล์^ยาวได้ 1 ถึง {longest} ตัวอักษร
-there_can_be_profiles_delete_one = มีโปรไฟล์ได้ {most} รายการ ลบออก^หนึ่งรายการก่อน
-
 [rules]
 it_has_too_much_inside = มีของข้างใน^มากเกินไป
 it_has_mods_too_deep_inside = มีม็อด^ซ้อนอยู่ลึกเกินไป
@@ -486,7 +404,7 @@ the_mods_could_not_be_checked = ตรวจม็อดไม่ได้: {err
 could_not_be_turned_off = เซิร์ฟเวอร์นี้^ไม่อนุญาต {name} และปิดใช้ไม่ได้: {error} ปิดเกมก่อน
 does_not_allow_so_it_is = {server} ไม่อนุญาต {name}{why} จึงปิดใช้แล้ว กดเล่น^อีกครั้ง
 and_more = อีก {count} ตัว
-does_not_allow_so_they_are = {server} ไม่อนุญาต {names} จึงปิดใช้แล้ว แท็บม็อด^บอกเหตุผล กดเล่น^อีกครั้ง
+does_not_allow_so_they_are = {server} ไม่อนุญาต {names} จึงปิดใช้แล้ว กดเล่น^อีกครั้ง
 
 [server]
 the_server_sent_details_that_this = เซิร์ฟเวอร์^ส่งรายละเอียด^ที่ตัวเปิดเกมนี้^ใช้ไม่ได้
@@ -500,48 +418,6 @@ the_server_cannot_be_reached = ติดต่อเซิร์ฟเวอร�
 the_settings_could_not_be_saved = บันทึกการตั้งค่าไม่ได้: {error}
 that_folder_belongs_to_glyph_or = โฟลเดอร์นั้น^เป็นของ Glyph หรือ Steam เลือกโฟลเดอร์อื่น เพื่อให้^เกมปกติ^ของคุณ^คงเดิม
 the_launcher_did_not_put_the = ตัวเปิดเกม^ไม่ได้วางเกม^ในโฟลเดอร์นั้น จึงไม่เปลี่ยน^อะไรที่นั่น เลือก^โฟลเดอร์ว่าง
-
-[share]
-that_is_not_a_mod_code = นั่นไม่ใช่^รหัสม็อด
-the_code_is_not_whole_copy = รหัสไม่ครบ คัดลอกมา^ทั้งหมด
-the_code_names_something_that_is = รหัสระบุ^สิ่งที่^ไม่ใช่ม็อด
-a_code_has_1_to_mods = รหัสหนึ่ง^มีได้ 1 ถึง {most} ม็อด
-the_mods_hub_cannot_be_reached = ติดต่อ Mods hub ไม่ได้: {error}
-the_mods_hubs_answer_cannot_be = อ่านคำตอบ^ของ Mods hub ไม่ได้
-the_mods_hub_answered_with_an = Mods hub ตอบด้วย^ข้อผิดพลาด: {status}
-cannot_be_read = อ่าน {name} ไม่ได้: {error}
-a_code_holds_mods_turn_some = รหัสหนึ่ง^มีได้ {most} ม็อด ปิดใช้^บางตัวก่อน
-the_mods_hub_answered = Mods hub ตอบด้วย^ข้อผิดพลาด: {status}
-it_did_not_arrive_as_the = ที่ได้มา^ไม่ตรงกับ^ที่ Mods hub มี
-another_mod_in_the_game_has = ม็อดอื่น^ในเกม^ใช้ชื่อไฟล์ {name}
-it_is_not_a_mod = ไม่ใช่ม็อด: {error}
-its_name_does_not_fit_a = ชื่อนี้^ใช้เป็น^ชื่อไฟล์ไม่ได้: {name}
-was_not_added = ไม่ได้เพิ่ม {title}: {why}
-is_not_allowed_on_this_server = เซิร์ฟเวอร์นี้^ไม่อนุญาต {name}
-getting_the_mods_of_the_code = กำลังรับม็อด^ของรหัส
-share_your_mods = แบ่งปันม็อด^ของคุณ
-asks_the_mods_hub_which_of = ถาม Mods hub ว่ามีม็อด^ที่เปิดอยู่^ตัวใดบ้าง แล้วทำเป็นรหัส
-copied = คัดลอกแล้ว
-copy_the_code = คัดลอกรหัส
-the_mods_hub_has_none_of = Mods hub ไม่มีเลย^สักตัว
-not_shared_as_they_are_not = ไม่ได้แบ่งปัน เพราะ^ไม่มีใน Mods hub: {not}
-asking_the_mods_hub = กำลังถาม Mods hub
-make_a_code = สร้างรหัส
-paste_a_code_here = วางรหัสที่นี่
-use_a_code = ใช้รหัส
-shows_its_mods_first_nothing_is = แสดงม็อด^ให้ดูก่อน และไม่เพิ่ม^อะไร^จนกว่าคุณ^จะตกลง
-show_its_mods = แสดงม็อด
-back = กลับ
-in_the_game = อยู่ในเกมแล้ว
-instead_of_yours = {size} แทน^ของคุณ
-yours_is_locked_and_stays = ของคุณ^ล็อกอยู่ จึงคงเดิม
-not_on_the_mods_hub_any = ไม่มีใน Mods hub แล้ว
-turn_them_on = เปิดใช้
-turn_my_other_mods_off = ปิดใช้ม็อดอื่น^ของฉัน
-added = เพิ่มแล้ว {count} ม็อด และเปิดใช้^ทุกตัวในรหัส^ที่เปิดได้
-a_code_for = รหัสสำหรับ {count} ม็อด:
-get = รับ {count} ม็อด, {size}
-the_mods_of_this_code = ม็อด {count} ตัว^ของรหัสนี้
 
 [shots]
 could_not_be_read = อ่าน {folder} ไม่ได้: {error}
@@ -573,6 +449,7 @@ the_game_in_could_not_be = นำเกมใน {folder} ออกไม่ไ�
 what_the_launcher_did_not_put = สิ่งที่ตัวเปิดเกม^ไม่ได้วางไว้^ใน {folder} ยังอยู่
 could_not_be_removed = นำ {path} ออกไม่ได้: {error}
 windows_list_of_apps_could_not = แก้รายการแอป^ของ Windows ไม่ได้: {error}
+links_could_not_be_removed = ตัวเปิดเกม^เลิกเปิดลิงก์ libretrv: ไม่ได้: {error}
 
 [update]
 the_update_is_not_signed_by = อัปเดตนี้^ไม่มีลายเซ็น^ของผู้สร้าง^ตัวเปิดเกม
@@ -594,21 +471,6 @@ sunfest = Sunfest
 shadowseve = Shadow's Eve
 turkeytopia = Turkeytopia
 snowfest = Snowfest
-
-[link]
-a_web_page_asks = หน้าเว็บ^ต้องการ^ให้ม็อด^กับคุณ
-get_the_pack = หน้าเว็บ^ระบุชุดม็อด {name} ใน Mods hub
-get_the_mods = หน้าเว็บ^ระบุ {count} ม็อด^ใน Mods hub: {names}
-nothing_is_added_until = ตัวเปิดเกม^จะถาม Mods hub เมื่อคุณตกลง และแสดงให้ดู^ก่อนเพิ่มสิ่งใด
-yes = ตกลง แสดงเลย
-no = ไม่
-the_link_cannot_be_used = ลิงก์ที่เปิด^ไม่ใช่^สำหรับตัวเปิดเกมนี้
-install_the_game_first = ติดตั้งเกมก่อน แล้วเปิดลิงก์^อีกครั้ง
-pack = ชุดม็อด {name}
-get_it = รับ
-the_pack_is_gone = Mods hub ไม่มีม็อด^ในชุดนี้
-links_do_not_open = Windows ไม่เปิดลิงก์ libretrv: ด้วยตัวเปิดเกม: {error}
-links_could_not_be_removed = ตัวเปิดเกม^เลิกเปิดลิงก์ libretrv: ไม่ได้: {error}
 
 [home]
 home = หน้าแรก

@@ -148,7 +148,7 @@ fn with(path: &Path, script: &str) -> Result<String, String> {
 }
 
 /// Hands `arguments` to Windows' Explorer.
-fn explorer(arguments: &[&OsStr]) -> Result<(), String> {
+pub fn explorer(arguments: &[&OsStr]) -> Result<(), String> {
     let started = Command::new("explorer.exe").args(arguments).spawn();
     started.map(drop).map_err(|error| t!("shots.explorer_did_not_start", error))
 }

@@ -19,7 +19,7 @@ It is a beta version. Not affiliated with or endorsed by Gamigo or Trion Worlds.
 - **Automatic updates:** signed, for the launcher itself
 - **Always current:** looks for news and new game files every two minutes, or when you press Refresh
 - **Several accounts:** play them side by side
-- **Mods:** install, update, share and switch between profiles
+- **Game files:** search what is in the game's archives and extract it
 - **Live news:** players online, events and contest winners
 - **Screenshots:** view, copy and delete them
 - **Account page:** password, email and 2FA
@@ -37,7 +37,7 @@ cargo build --release
 
 Written in Rust with [iced](https://iced.rs).
 
-- [Running a server for it](docs/server.md): `launcher.json`, files, banned mods and web links
+- [Running a server for it](docs/server.md): `launcher.json`, files and banned mods
 - [Building and releasing](docs/building.md): server address, update key and languages
 
 ## Licence

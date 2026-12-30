@@ -17,12 +17,11 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::account;
 use crate::ahead::{self, Ahead};
-use crate::assign::{self, Assign, Whose};
 use crate::banner::Banner;
 use crate::discord::{self, Discord};
+use crate::explorer::{self, Explorer};
 use crate::files::{self, FileList, Progress};
 use crate::log::{self, Log};
-use crate::mods::{self, Mods};
 use crate::play::{self, Game, Refused, SignedIn};
 use crate::rules::{self, Broken};
 use crate::seasons::{self, Pick, Season};
@@ -31,8 +30,8 @@ use crate::settings::{self, Settings, Shade, TextSize};
 use crate::shots::{self, Shots};
 use crate::texts::{self, Language};
 use crate::{
-    VERSION, apart, bug, home, kept, keys, link, look, moving, network, one, pc, servers, share,
-    update, view,
+    VERSION, apart, bug, home, kept, keys, look, mods, moving, network, one, pc, servers, update,
+    view,
 };
 
 /// A sign-in is good for 12 hours on the server; the launcher asks again a little before.
@@ -128,7 +127,7 @@ pub enum Message {
     Called,
     Main,
     OpenSettings,
-    ShowMods(bool),
+    ShowPlay,
     ShowShots,
     /// Whether the account starts with the others that are picked.
     Together(String, bool),
@@ -143,24 +142,8 @@ pub enum Message {
     Arrange,
     Arranged(Result<(), String>),
     Shots(shots::Message),
+    Explorer(explorer::Message),
     Account(account::Message),
-    /// Shows the mods of an account, or the shared ones.
-    ModsOf(Option<String>),
-    /// Asks for mod files to add.
-    PickFiles,
-    /// Files to add, picked or dropped on the window.
-    Files(Vec<PathBuf>),
-    /// Asks which accounts have the mod with this path.
-    AssignMod(String),
-    AssignTo(Whose),
-    Assign,
-    AssignEnd,
-    Assigned(Vec<String>, Result<(), String>),
-    /// Gives an account mods of its own, or puts it back on the shared ones.
-    OwnMods(String, bool),
-    Parted(String, Result<(), String>),
-    Mods(mods::Message),
-    Link(link::Message),
     Bug(bug::Message),
     Network(network::Message),
     /// Shows the sign-in with an account of the server's own.
@@ -361,25 +344,17 @@ pub struct Launcher {
     /// The details for a help request were just copied.
     pub copied: bool,
     pub moving: Option<Move>,
-    /// What a web page wants, over everything else.
-    pub link: Option<link::Page>,
     pub bug: bug::Page,
-    pub mods_open: bool,
     pub home: home::Home,
     pub servers: servers::Servers,
     pub network: network::Page,
     pub shots: Shots,
+    pub explorer: Explorer,
     pub account: account::Page,
     /// The accounts that still have to start, one after the other.
     queue: VecDeque<String>,
     /// Whether the windows are arranged once the last of them has started.
     then_arrange: bool,
-    pub mods: Mods,
-    /// The account whose mods the Mods tab shows; none for the shared ones.
-    pub mods_of: Option<String>,
-    pub assign: Option<Assign>,
-    /// An account's own mods are being set up.
-    pub parting: bool,
 }
 
 impl Launcher {
@@ -390,7 +365,6 @@ impl Launcher {
         let mut launcher = Self::with(own, settings);
         launcher.say(&format!("Launcher {VERSION} started."));
         let task = launcher.ask_server();
-        let linked = launcher.take_link();
         if launcher.settings.damaged {
             let why = t!("app.the_launchers_settings_were_damaged_so");
             launcher.trouble = Some((Place::Files, why.into()));
@@ -398,7 +372,7 @@ impl Launcher {
         }
         let placed = launcher.settings.place.is_some_and(|place| place.at.is_some());
         let screens = placed.then(|| work(|| Message::Screens(pc::screens())));
-        let task = Task::batch([task, linked, screens.unwrap_or_else(Task::none)]);
+        let task = Task::batch([task, screens.unwrap_or_else(Task::none)]);
         (launcher, task)
     }
 
@@ -479,20 +453,15 @@ impl Launcher {
             settings_open: false,
             copied: false,
             moving: None,
-            link: None,
             bug: bug::Page::default(),
-            mods_open: false,
             home: home::Home::default(),
             servers: servers::Servers::new(),
             network: network::Page::default(),
             shots: Shots::default(),
+            explorer: Explorer::default(),
             account: account::Page::default(),
             queue: VecDeque::new(),
             then_arrange: false,
-            mods: Mods::new(),
-            mods_of: None,
-            assign: None,
-            parting: false,
             log: Log::new(&own),
             own,
             settings,
@@ -513,7 +482,7 @@ impl Launcher {
             Subscription::none()
         };
         let watch = Subscription::run(|| ticks(10_000)).map(|()| Message::Watch);
-        let ticks = if self.busy() {
+        let ticks = if self.busy() || self.explorer.working() {
             Subscription::run(|| ticks(100)).map(|()| Message::Tick)
         } else if self.plays_any() || self.ahead.state == ahead::State::Getting {
             Subscription::run(|| ticks(1000)).map(|()| Message::Tick)
@@ -521,10 +490,7 @@ impl Launcher {
             Subscription::none()
         };
         let calls = Subscription::run(one::calls).map(|()| Message::Called);
-        let dropped = iced::event::listen_with(|event, _, _| match event {
-            iced::Event::Window(window::Event::FileDropped(path)) => {
-                Some(Message::Files(vec![path]))
-            }
+        let window = iced::event::listen_with(|event, _, _| match event {
             iced::Event::Window(window::Event::Focused) => Some(Message::Focused),
             iced::Event::Window(window::Event::Unfocused) => Some(Message::Unfocused),
             iced::Event::Window(window::Event::Moved(at)) => Some(Message::Placed(at)),
@@ -533,7 +499,7 @@ impl Launcher {
         });
         let keys = keyboard::listen().map(Message::Key);
         let close = window::close_requests().map(Message::Close);
-        Subscription::batch([ticks, turns, calls, keys, dropped, watch, close])
+        Subscription::batch([ticks, turns, calls, keys, window, watch, close])
     }
 
     /// Takes over what Windows' settings say about colours.
@@ -590,107 +556,6 @@ impl Launcher {
 
     pub fn has_own_mods(&self, name: &str) -> bool {
         self.settings.has_own_mods(self.server.as_deref().unwrap_or_default(), name)
-    }
-
-    /// Whether the account on the Mods tab still plays with the shared mods.
-    pub fn shares_mods(&self) -> bool {
-        self.mods_of.as_ref().is_some_and(|name| !self.has_own_mods(name))
-    }
-
-    fn open_mods(&mut self) -> Task<Message> {
-        let folder = self.folder();
-        if self.mods_of.as_ref().is_some_and(|name| !self.accounts().contains(&name.as_str())) {
-            self.mods_of = None;
-        }
-        if !folder.join(play::EXE).is_file() || self.shares_mods() {
-            return Task::none();
-        }
-        let folder = match &self.mods_of {
-            Some(name) => apart::folder(&folder, name),
-            None => folder,
-        };
-        self.mods.rules =
-            self.info.as_ref().map_or_else(Arc::default, |info| Arc::clone(&info.banned_mods.all));
-        self.mods.open(folder)
-    }
-
-    fn add_files(&mut self, files: Vec<PathBuf>) {
-        if files.is_empty() || !self.folder().join(play::EXE).is_file() {
-            return;
-        }
-        let fits = |file: &PathBuf| assign::name(file).is_some() || assign::is_pack(file);
-        let (files, others): (Vec<_>, Vec<_>) =
-            files.into_iter().partition(|file| file.is_file() && fits(file));
-        self.mods_open = true;
-        (self.shots.open, self.home.open) = (false, false);
-        self.account.hide();
-        self.mods.trouble =
-            (!others.is_empty()).then(|| t!("app.only_tmod_zip_and_tpack_files").into());
-        if files.is_empty() {
-            return;
-        }
-        match &mut self.assign {
-            Some(asked) if asked.new && !asked.working => asked.files.extend(files),
-            Some(asked) if asked.working => {}
-            asked => {
-                let place = self.mods_of.clone();
-                *asked = Some(Assign {
-                    files,
-                    new: true,
-                    picked: [place].into(),
-                    had: BTreeSet::new(),
-                    working: false,
-                });
-            }
-        }
-    }
-
-    fn assign_mod(&mut self, path: String) {
-        self.mods.trouble = None;
-        let own = self.accounts().into_iter().filter(|name| self.has_own_mods(name));
-        let places = std::iter::once(None).chain(own.map(|name| Some(name.to_owned())));
-        let file = PathBuf::from(path);
-        let had = assign::having(&self.folder(), &file, places);
-        let picked = had.clone();
-        self.assign = Some(Assign { files: vec![file], new: false, picked, had, working: false });
-    }
-
-    fn assign(&mut self) -> Task<Message> {
-        let game = self.folder();
-        let own: BTreeSet<Whose> = self
-            .accounts()
-            .into_iter()
-            .filter(|name| self.has_own_mods(name))
-            .map(|name| Some(name.to_owned()))
-            .collect();
-        let Some(asked) = self.assign.as_mut().filter(|asked| !asked.working) else {
-            return Task::none();
-        };
-        if asked.picked.is_empty() {
-            return Task::none();
-        }
-        asked.working = true;
-        self.mods.trouble = None;
-        let shared = asked.picked.contains(&None);
-        // An account on the shared mods has whatever they have.
-        let add: Vec<Whose> = asked
-            .picked
-            .difference(&asked.had)
-            .filter(|&place| place.is_none() || own.contains(place) || !shared)
-            .cloned()
-            .collect();
-        let part = add.iter().filter(|place| !own.contains(place)).flatten().cloned().collect();
-        let job = assign::Job {
-            game,
-            files: asked.files.clone(),
-            part,
-            add,
-            remove: asked.had.difference(&asked.picked).cloned().collect(),
-        };
-        work(move || {
-            let (parted, done) = assign::apply(&job);
-            Message::Assigned(parted, done)
-        })
     }
 
     /// The game folder that the account `name` plays from.
@@ -984,6 +849,7 @@ impl Launcher {
         self.trouble = None;
         self.pace.clear();
         self.files = Files::Fetching;
+        self.explorer.forget();
         let (agent, progress) = (self.agent.clone(), Arc::clone(&self.progress));
         self.ahead.reset();
         let lock = Arc::clone(&self.ahead.alone);
@@ -1064,8 +930,7 @@ impl Launcher {
         let players = accounts.filter_map(|one| Some((one.name.clone(), one.with.clone()?)));
         self.account.players = players.collect();
         if matches!(message, account::Message::Show) {
-            self.mods_open = false;
-            (self.shots.open, self.home.open) = (false, false);
+            (self.explorer.open, self.shots.open, self.home.open) = (false, false, false);
             let known: Vec<String> = self.accounts().into_iter().map(str::to_owned).collect();
             let known: Vec<&str> = known.iter().map(String::as_str).collect();
             let chosen = self.chosen().map(str::to_owned);
@@ -1266,7 +1131,7 @@ impl Launcher {
     /// Whether the player comes back from making an account and has not typed its name yet.
     fn awaits_name(&self) -> bool {
         let elsewhere = self.settings_open
-            || self.mods_open
+            || self.explorer.open
             || self.shots.open
             || self.account.open
             || self.at_home();
@@ -1470,7 +1335,7 @@ impl Launcher {
     fn servers_page(&mut self, message: servers::Message) -> Task<Message> {
         match message {
             servers::Message::Show => {
-                (self.mods_open, self.shots.open, self.home.open) = (false, false, false);
+                (self.explorer.open, self.shots.open, self.home.open) = (false, false, false);
                 self.account.hide();
             }
             servers::Message::Star(one) => {
@@ -1596,7 +1461,8 @@ impl Launcher {
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
-        let before = (self.trouble.clone(), self.mods.trouble.clone(), self.shots.trouble.clone());
+        let before =
+            (self.trouble.clone(), self.explorer.trouble.clone(), self.shots.trouble.clone());
         let theme = self.dress();
         let task = self.act(message);
         let task = Task::batch([task, self.play_next()]);
@@ -1610,9 +1476,10 @@ impl Launcher {
             }
         }
         let now = self.trouble.as_ref().filter(|_| self.trouble != before.0);
-        let mods = self.mods.trouble.as_ref().filter(|_| self.mods.trouble != before.1);
+        let explorer = self.explorer.trouble.as_ref();
+        let explorer = explorer.filter(|_| self.explorer.trouble != before.1);
         let shots = self.shots.trouble.as_ref().filter(|_| self.shots.trouble != before.2);
-        for why in now.map(|(_, why)| why).into_iter().chain(mods).chain(shots) {
+        for why in now.map(|(_, why)| why).into_iter().chain(explorer).chain(shots) {
             self.log.error(why, &self.login_names());
         }
         task
@@ -1646,11 +1513,9 @@ impl Launcher {
             && !self.asking
             && !self.updating
             && !self.signing_in
-            && !self.parting
             && self.queue.is_empty()
-            && !self.mods.busy()
+            && !self.explorer.working()
             && !self.account.is_ending()
-            && !self.assign.as_ref().is_some_and(|asked| asked.working)
     }
 
     /// Leaves the server that is open, its games running, and goes to `server`; none asks for an
@@ -1676,14 +1541,13 @@ impl Launcher {
         self.name.clear();
         self.banners.clear();
         self.revealed.clear();
-        self.mods.leave();
+        self.explorer = Explorer::default();
         self.home = home::Home::default();
-        (self.mods_open, self.shots.open, self.adding) = (false, false, false);
+        (self.shots.open, self.adding) = (false, false);
         self.servers.open = false;
         self.signing_up = false;
         self.network = network::Page::default();
         (self.newer, self.trouble, self.crashed) = (None, None, None);
-        (self.mods_of, self.assign) = (None, None);
         (self.then_play, self.then_arrange, self.bare) = (false, false, false);
         self.files = Files::Unknown;
         (self.repairing, self.fetch_next, self.mended) = (None, false, 0);
@@ -1731,7 +1595,7 @@ impl Launcher {
         let game = self.folder();
         let list = std::fs::read_dir(game.join("mods")).into_iter().flatten().flatten();
         let mods: Vec<PathBuf> =
-            list.map(|entry| entry.path()).filter(|file| assign::name(file).is_some()).collect();
+            list.map(|entry| entry.path()).filter(|file| mods::name(file).is_some()).collect();
         let off = mods.iter().filter(|file| file.extension().is_some_and(|end| end == "disabled"));
         let off = off.count();
         let own = self.accounts().into_iter().filter(|name| self.has_own_mods(name)).count();
@@ -1936,10 +1800,9 @@ impl Launcher {
                 self.end_code();
             }
             Message::Called => {
-                let front = window::latest().and_then(|id| {
+                return window::latest().and_then(|id| {
                     Task::batch([window::minimize(id, false), window::gain_focus(id)])
                 });
-                return Task::batch([front, self.take_link()]);
             }
             Message::AddAccount => {
                 self.trouble = None;
@@ -1976,7 +1839,7 @@ impl Launcher {
             Message::Servers(message) => return self.servers_page(message),
             Message::Home(home::Message::Show) => {
                 self.servers.open = false;
-                (self.mods_open, self.shots.open, self.home.open) = (false, false, true);
+                (self.explorer.open, self.shots.open, self.home.open) = (false, false, true);
                 self.account.hide();
                 return self.look_around(false);
             }
@@ -1988,7 +1851,7 @@ impl Launcher {
                 self.home.said(&api, said);
             }
             Message::ShowShots => {
-                (self.mods_open, self.home.open, self.servers.open) = (false, false, false);
+                (self.explorer.open, self.home.open, self.servers.open) = (false, false, false);
                 self.account.hide();
                 return self.shots.show();
             }
@@ -1997,84 +1860,21 @@ impl Launcher {
                 return self.account_page(message);
             }
             Message::Shots(message) => return self.shots.update(message),
-            Message::ShowMods(show) => {
-                self.mods_open = show;
+            Message::Explorer(explorer::Message::Show) => {
                 (self.shots.open, self.home.open, self.servers.open) = (false, false, false);
                 self.account.hide();
-                if show {
-                    return self.open_mods();
-                }
+                return self.explorer.show(self.folder());
             }
-            Message::PickFiles => {
-                return work(|| {
-                    let picker = rfd::FileDialog::new()
-                        .add_filter(t!("app.trove_mods"), &["tmod", "zip", "tpack"]);
-                    Message::Files(picker.pick_files().unwrap_or_default())
-                });
+            Message::Explorer(message) => return self.explorer.update(message),
+            Message::ShowPlay => {
+                (self.shots.open, self.home.open, self.servers.open) = (false, false, false);
+                self.explorer.open = false;
+                self.account.hide();
             }
-            Message::Files(files) => self.add_files(files),
-            Message::AssignMod(path) => self.assign_mod(path),
-            Message::AssignTo(place) => {
-                if let Some(asked) = &mut self.assign
-                    && !asked.picked.remove(&place)
-                {
-                    asked.picked.insert(place);
-                }
-            }
-            Message::Assign => return self.assign(),
-            Message::AssignEnd => {
-                self.assign = None;
-                self.mods.trouble = None;
-            }
-            Message::Assigned(parted, done) => {
-                let server = self.server.clone().unwrap_or_default();
-                for name in &parted {
-                    self.settings.set_own_mods(&server, name, true);
-                }
-                if !parted.is_empty() {
-                    self.save();
-                }
-                self.assign = None;
-                let read = self.open_mods();
-                self.mods.trouble = done.err();
-                return read;
-            }
-            Message::ModsOf(name) => {
-                self.mods_of = name;
-                return self.open_mods();
-            }
-            Message::OwnMods(name, true) => {
-                self.parting = true;
-                self.mods.trouble = None;
-                let game = self.folder();
-                return work(move || {
-                    let done = apart::prepare(&game, &name).map(|_| ());
-                    Message::Parted(name, done)
-                });
-            }
-            Message::OwnMods(name, false) => {
-                let server = self.server.clone().unwrap_or_default();
-                self.settings.set_own_mods(&server, &name, false);
-                self.save();
-            }
-            Message::Parted(name, done) => {
-                self.parting = false;
-                match done {
-                    Ok(()) => {
-                        let server = self.server.clone().unwrap_or_default();
-                        self.settings.set_own_mods(&server, &name, true);
-                        self.save();
-                        return self.open_mods();
-                    }
-                    Err(why) => self.mods.trouble = Some(why),
-                }
-            }
-            Message::Mods(message) => return self.mods.update(message),
             Message::OpenSettings => {
                 self.settings_open = true;
                 return keys::let_go();
             }
-            Message::Link(message) => return self.answer_link(message),
             Message::Bug(message) => return self.report_bug(message),
             Message::CloseSettings => self.close_settings(),
             Message::CopyDetails => {
@@ -2222,6 +2022,9 @@ impl Launcher {
                 if self.next_build().is_none() {
                     self.drop_ahead();
                 }
+                if self.explorer.open {
+                    return self.explorer.show(self.folder());
+                }
             }
             Message::Checked(Ok((list, lacks))) => {
                 self.stamp.clone_from(&list.stamp);
@@ -2320,6 +2123,7 @@ impl Launcher {
         self.trouble = None;
         self.progress = Arc::default();
         self.files = Files::Moving;
+        self.explorer.forget();
         self.ahead.reset();
         let (from, progress) = (self.folder(), Arc::clone(&self.progress));
         let lock = Arc::clone(&self.ahead.alone);
@@ -2343,9 +2147,6 @@ impl Launcher {
             }
         };
         self.say("The game moved to another folder.");
-        if let Err(why) = mods::moved(&from, &to) {
-            self.mods.trouble = Some(why);
-        }
         self.settings.set_folder(to.clone());
         // The old game goes only once the new place is written down.
         let old = match self.settings.save(&self.own) {
@@ -2364,77 +2165,6 @@ impl Launcher {
         if let Err(why) = self.settings.save(&self.own) {
             self.log.error(&why, &[]);
         }
-    }
-
-    /// Asks about a link that a web page opened. One at a time: another that comes while the
-    /// window asks could take the place of the first just as the player presses Yes.
-    fn take_link(&mut self) -> Task<Message> {
-        let Some(link) = link::take(&self.own) else { return Task::none() };
-        if self.link.is_some() {
-            return Task::none();
-        }
-        self.close_settings();
-        self.link = Some(match link {
-            Err(()) => link::Page::Bad,
-            Ok(_) if !self.folder().join(play::EXE).is_file() => link::Page::NoGame,
-            Ok(link) => link::Page::Asks(link),
-        });
-        keys::let_go()
-    }
-
-    fn answer_link(&mut self, message: link::Message) -> Task<Message> {
-        use link::{Link, Page};
-        match (message, self.link.take()) {
-            (link::Message::Yes, Some(Page::Asks(Link::Pack(id)))) => {
-                self.link = Some(Page::Looking(id.clone()));
-                if cfg!(test) {
-                    return Task::none();
-                }
-                work(move || {
-                    let found = mods::variants(&id);
-                    Message::Link(link::Message::Found(id, found))
-                })
-            }
-            (link::Message::Yes, Some(Page::Asks(Link::Mods(code, _)))) => {
-                let read = self.show_shared_mods();
-                let steps =
-                    [share::Message::Open, share::Message::Typed(code), share::Message::Look];
-                let steps = steps.map(|step| share::update(&mut self.mods, step));
-                Task::batch([read, Task::batch(steps)])
-            }
-            (link::Message::Found(id, found), Some(Page::Looking(asked))) if id == asked => {
-                self.link = Some(match found {
-                    Ok(found) if found.is_empty() => {
-                        Page::Failed(t!("link.the_pack_is_gone").into())
-                    }
-                    Ok(found) => Page::Pack(id, found),
-                    Err(why) => Page::Failed(why),
-                });
-                Task::none()
-            }
-            (link::Message::Get(variant), Some(Page::Pack(id, _)))
-                if self.mods.doing.is_empty() =>
-            {
-                let read = self.show_shared_mods();
-                self.mods.share = None;
-                Task::batch([read, self.mods.update(mods::Message::GetPack(id, Some(variant)))])
-            }
-            (link::Message::No, _) => Task::none(),
-            (_, page) => {
-                self.link = page;
-                Task::none()
-            }
-        }
-    }
-
-    /// Opens the Mods tab at the mods that every account plays with but those with their own.
-    fn show_shared_mods(&mut self) -> Task<Message> {
-        (self.shots.open, self.home.open) = (false, false);
-        self.account.hide();
-        self.mods_open = true;
-        (self.mods_of, self.assign) = (None, None);
-        self.mods.page = mods::Page::Mine;
-        self.open_mods()
     }
 
     fn close_settings(&mut self) {
@@ -2499,17 +2229,9 @@ impl Launcher {
     }
 
     /// Starts the launcher that an update put in place; false when this one stays.
-    /// Starts the launcher that takes this one's place, which asks what this one still asks.
-    fn start_newer(&self, exe: &std::path::Path) -> std::io::Result<()> {
-        if let Some(link::Page::Asks(link)) = &self.link {
-            link::hand_over(&self.own, &link.written())?;
-        }
-        update::start(exe)
-    }
-
     fn go_on_in(&mut self, done: Result<Option<PathBuf>, String>) -> bool {
         match done {
-            Ok(Some(exe)) => match self.start_newer(&exe) {
+            Ok(Some(exe)) => match update::start(&exe) {
                 Ok(()) => return true,
                 Err(error) => {
                     let why = t!("app.the_updated_launcher_did_not_start", error);
@@ -2675,16 +2397,11 @@ impl Launcher {
         match key {
             Named::F5 => return self.refresh(),
             Named::Tab => {
-                let over = self.settings_open || self.link.is_some() || self.bug.open;
-                let over = over || self.network.step.is_some();
+                let over = self.settings_open || self.bug.open || self.network.step.is_some();
                 return keys::step(modifiers.shift(), over);
             }
             Named::ArrowDown | Named::ArrowUp | Named::PageDown | Named::PageUp
-                if self.at_home()
-                    && self.link.is_none()
-                    && !self.bug.open
-                    && self.network.step.is_none()
-                    && self.network.step.is_none() =>
+                if self.at_home() && !self.bug.open && self.network.step.is_none() =>
             {
                 let by = match key {
                     Named::ArrowDown => 60.0,
@@ -2694,9 +2411,8 @@ impl Launcher {
                 };
                 return operation::scroll_by(home::LIST, AbsoluteOffset { x: 0.0, y: by });
             }
-            Named::Escape if self.link.is_some() => self.link = None,
             // Whatever the window asks over the rest, Enter is no answer to it and starts no game.
-            Named::Enter if self.link.is_some() || self.bug.open => {}
+            Named::Enter if self.bug.open => {}
             Named::Enter if self.network.step.is_some() => {}
             Named::Escape if self.network.step.is_some() => {
                 return self.network_page(network::Message::Close);
@@ -2705,13 +2421,10 @@ impl Launcher {
             Named::Escape if self.account.open && !self.settings_open => {
                 return self.account_page(account::Message::Fold);
             }
-            Named::Escape if !self.settings_open && self.mods_open && self.mods.share.is_some() => {
-                return share::update(&mut self.mods, share::Message::Close);
-            }
             Named::Escape => self.close_settings(),
             Named::Enter
                 if !self.settings_open
-                    && !self.mods_open
+                    && !self.explorer.open
                     && !self.shots.open
                     && !self.account.open
                     && !self.at_home()
@@ -2921,13 +2634,6 @@ pub mod tests {
         launcher.server = None;
         look_at(&mut launcher, "play-address", "");
         launcher.server = Some(server);
-        launcher.mods_open = true;
-        launcher.mods_of = Some("anna".into());
-        look_at(&mut launcher, "mods-shared", "");
-        let file = own.path().join("hat.tmod");
-        std::fs::write(&file, "hat").unwrap();
-        let _ = launcher.update(Message::Files(vec![file]));
-        look_at(&mut launcher, "mods-assign", "");
         launcher.shots = shots::tests::at(own.path());
         launcher.shots.open = true;
         look_at(&mut launcher, "shots-none", "");
@@ -2945,9 +2651,9 @@ pub mod tests {
         launcher.files = Files::Lacking(Arc::new(list), lacks);
         look_at(&mut launcher, "play-sign-up", "name");
         launcher.files = Files::Ready;
-        let _ = launcher.update(Message::ShowMods(true));
+        let _ = launcher.update(Message::Explorer(explorer::Message::Show));
         assert!(!launcher.awaits_name(), "the field is not there to type in");
-        let _ = launcher.update(Message::ShowMods(false));
+        let _ = launcher.update(Message::ShowPlay);
         let _ = launcher.update(Message::NameTyped("anna".into()));
         let _ = launcher.update(Message::Focused);
         assert!(!launcher.awaits_name() && launcher.name == "anna", "what is typed stays");
@@ -2956,106 +2662,6 @@ pub mod tests {
         launcher.signing_up = true;
         let _ = launcher.go_to(None);
         assert!(!launcher.signing_up, "that was the other server's");
-    }
-
-    /// Leaves `text` as a second launcher does and lets the window see it.
-    fn opens(launcher: &mut Launcher, text: &str) {
-        link::hand_over(&launcher.own, text).unwrap();
-        let _ = launcher.update(Message::Called);
-    }
-
-    #[test]
-    fn a_link_is_asked_about_first() {
-        use link::{Link, Message as Do, Page};
-        let own = tempfile::tempdir().unwrap();
-        let mut launcher = ready(own.path());
-        signed_in(&mut launcher, "anna");
-        let _ = launcher.update(Message::OpenSettings);
-        opens(&mut launcher, "libretrv:pack/amy/red-hats");
-        assert!(!launcher.settings_open && launcher.log.errors().is_empty());
-        look_at(&mut launcher, "link-pack", "yes");
-        // Neither Enter nor another link gets past the question.
-        launcher.files = Files::Ready;
-        for event in iced_test::simulator::tap_key(Named::Enter, None) {
-            if let iced::Event::Keyboard(event) = event {
-                let _ = launcher.key(&event);
-            }
-        }
-        opens(&mut launcher, "libretrv:pack/eve/other");
-        assert!(launcher.trouble.is_none() && !launcher.signing_in && !launcher.checking_mods);
-        assert!(matches!(&launcher.link, Some(Page::Asks(Link::Pack(id))) if id == "amy/red-hats"));
-        assert!(launcher.mods.doing.is_empty() && !launcher.mods_open);
-        let size = Size::new(1000.0, 640.0);
-        assert_eq!(keys::tests::Window::new(view::view(&launcher), size).stops(true), 2);
-        press(&mut launcher, "No", "link-no");
-        assert!(launcher.link.is_none());
-        let variant = |name: &str, titles: &[&str]| mods::Variant {
-            name: name.into(),
-            label: name.into(),
-            mods: titles.len() as i64,
-            titles: titles.iter().map(|&one| one.into()).collect(),
-        };
-        let found = vec![
-            variant("Small", &["Red Hat", "Crystal Wings"]),
-            variant("Everything", &["Red Hat", "Crystal Wings", "Better Health Bars", "Dragon"]),
-        ];
-        let answer = |launcher: &mut Launcher, id: &str, found: &[mods::Variant]| {
-            let _ = launcher.update(Message::Link(Do::Found(id.into(), Ok(found.to_vec()))));
-        };
-        answer(&mut launcher, "amy/red-hats", &found);
-        assert!(launcher.link.is_none(), "the player said no");
-
-        opens(&mut launcher, "libretrv:pack/amy/red-hats");
-        press(&mut launcher, "Yes, show it", "link-yes");
-        assert!(matches!(&launcher.link, Some(Page::Looking(id)) if id == "amy/red-hats"));
-        assert!(launcher.mods.doing.is_empty() && !launcher.mods_open);
-        look_at(&mut launcher, "link-looking", "");
-        answer(&mut launcher, "eve/other", &found);
-        assert!(matches!(launcher.link, Some(Page::Looking(_))));
-        answer(&mut launcher, "amy/red-hats", &found);
-        look_at(&mut launcher, "link-found", "");
-        assert!(launcher.mods.doing.is_empty(), "nothing is added yet");
-        // While other mods are changed it waits, and the player's press is not lost.
-        launcher.mods.doing.insert("other".into());
-        let get = || Message::Link(Do::Get("Everything".into()));
-        assert_eq!(press(&mut launcher, "Get it", "link-found-busy"), 0);
-        let _ = launcher.update(get());
-        assert!(matches!(launcher.link, Some(Page::Pack(..))));
-        launcher.mods.doing.clear();
-        launcher.mods_of = Some("anna".into());
-        let _ = launcher.update(get());
-        assert!(launcher.link.is_none() && launcher.mods_open && launcher.mods_of.is_none());
-        assert!(launcher.mods.doing.contains("amy/red-hats"));
-        launcher.link = Some(Page::Pack("amy/red-hats".into(), found.clone()));
-        escape(&mut launcher);
-        assert!(launcher.link.is_none());
-        launcher.link = Some(Page::Looking("amy/red-hats".into()));
-        answer(&mut launcher, "amy/red-hats", &[]);
-        assert!(matches!(launcher.link, Some(Page::Failed(_))));
-    }
-
-    #[test]
-    fn a_link_with_mods_shows_them_first() {
-        use link::Page;
-        let own = tempfile::tempdir().unwrap();
-        let mut launcher = ready(own.path());
-        let ids: Vec<String> = (0..40).map(|n| format!("amy/hat-{n}")).collect();
-        let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
-        let (code, text) = share::tests::linked(&ids);
-        opens(&mut launcher, &text);
-        look_at(&mut launcher, "link-mods", "");
-        press(&mut launcher, "Yes, show it", "link-mods-yes");
-        assert!(launcher.link.is_none() && launcher.mods_open);
-        let share = launcher.mods.share.as_ref().unwrap();
-        assert!(share.looks_up(&code) && launcher.mods.doing.is_empty());
-        opens(&mut launcher, "libretrv:play");
-        assert!(matches!(launcher.link, Some(Page::Bad)));
-        look_at(&mut launcher, "link-bad", "");
-        press(&mut launcher, "Close", "link-bad");
-        std::fs::remove_file(own.path().join("Game").join(play::EXE)).unwrap();
-        opens(&mut launcher, &text);
-        assert!(matches!(launcher.link, Some(Page::NoGame)));
-        look_at(&mut launcher, "link-no-game", "");
     }
 
     /// Waits for what a pressed button makes on its thread.
@@ -3159,7 +2765,7 @@ pub mod tests {
         signed_in(&mut launcher, "anna");
         launcher.settings.set_own_mods(launcher.server.as_deref().unwrap(), "anna", true);
         pick_and_play(&mut launcher, "anna");
-        let _ = launcher.update(Message::Mods(mods::Message::Mine(Err("No, anna.".into()))));
+        let _ = launcher.update(Message::Shots(shots::Message::Listed(Err("No, anna.".into()))));
         let details = launcher.details();
         assert!(!details.contains("anna"), "{details}");
         assert!(details.contains("Server: 0.1.0+cfb31f70\nGame build: X, ready"), "{details}");
@@ -3180,7 +2786,7 @@ pub mod tests {
         let own = tempfile::tempdir().unwrap();
         let mut launcher = ready(own.path());
         signed_in(&mut launcher, "anna");
-        let _ = launcher.update(Message::Mods(mods::Message::Mine(Err("No, anna.".into()))));
+        let _ = launcher.update(Message::Shots(shots::Message::Listed(Err("No, anna.".into()))));
         launcher.settings_open = true;
         let sees = |launcher: &Launcher, words: &str| {
             let mut window: Simulator<Message> = Simulator::new(view::view(launcher));
@@ -3911,7 +3517,7 @@ pub mod tests {
         shots::tests::fill(&folder, 7);
         launcher.shots = shots::tests::at(&folder);
         press(&mut launcher, "Screenshots", "shots-before");
-        assert!(launcher.shots.open && !launcher.mods_open);
+        assert!(launcher.shots.open && !launcher.explorer.open);
         launcher.shots.load();
         press(&mut launcher, "Play", "shots");
         assert!(!launcher.shots.open);
@@ -3966,7 +3572,6 @@ pub mod tests {
         assert!(!sees(&launcher, "A Sale") && !sees(&launcher, "Later Day"));
         // The fullest that the tabs get.
         launcher.newer = Some("2026.12.31".into());
-        launcher.mods.newer.insert("a".into(), mods::tests::a_newer());
         let _ = launcher.update(said(home::tests::bad()));
         look_at(&mut launcher, "home-full", "");
         launcher.home.open = false;
@@ -4136,35 +3741,7 @@ pub mod tests {
     }
 
     #[test]
-    fn a_mod_file_goes_to_the_accounts_picked() {
-        let own = tempfile::tempdir().unwrap();
-        let mut launcher = ready(own.path());
-        let game = own.path().join("Game");
-        signed_in(&mut launcher, "anna");
-        signed_in(&mut launcher, "bert");
-        let file = own.path().join("hat.tmod");
-        std::fs::write(&file, "hat").unwrap();
-        let _ = launcher.update(Message::Files(vec![own.path().join("notes.txt")]));
-        assert!(launcher.assign.is_none() && launcher.mods.trouble.is_some());
-        let _ = launcher.update(Message::Files(vec![file.clone()]));
-        press(&mut launcher, "Shared mods", "assign");
-        press(&mut launcher, "anna, which plays with the shared mods now", "assign-none");
-        press(&mut launcher, "Add", "assign-anna");
-        assert!(launcher.assign.as_ref().is_some_and(|asked| asked.working));
-        let anna = Some("anna".to_owned());
-        let annas = apart::folder(&game, "anna").join("mods/hat.tmod");
-        wait_for(&annas);
-        let _ = launcher.update(Message::Assigned(vec!["anna".to_owned()], Ok(())));
-        assert!(launcher.has_own_mods("anna") && !launcher.has_own_mods("bert"));
-        assert!(!game.join("mods/hat.tmod").exists());
-        let _ = launcher.update(Message::AssignMod(annas.display().to_string()));
-        assert_eq!(launcher.assign.as_ref().unwrap().picked, [anna].into());
-        press(&mut launcher, "Back", "assigned");
-        assert!(launcher.assign.is_none());
-    }
-
-    #[test]
-    fn an_account_gets_its_own_mods() {
+    fn an_account_keeps_its_own_mods() {
         let own = tempfile::tempdir().unwrap();
         let mut launcher = ready(own.path());
         let game = own.path().join("Game");
@@ -4172,24 +3749,12 @@ pub mod tests {
         std::fs::write(game.join("mods/a.txt"), "").unwrap();
         signed_in(&mut launcher, "anna");
         signed_in(&mut launcher, "bert");
-        press(&mut launcher, "Mods", "tabs");
-        press(&mut launcher, "anna", "shared");
-        assert!(launcher.shares_mods());
         assert_eq!(launcher.folder_of("anna").unwrap(), game);
-        press(&mut launcher, "Give it mods of its own", "give");
-        assert!(launcher.parting);
-        wait_for(&apart::folder(&game, "anna").join("mods/a.txt"));
-        let _ = launcher.update(Message::Parted("anna".into(), Ok(())));
-        assert!(!launcher.shares_mods() && !launcher.parting);
+        let server = launcher.server.clone().unwrap();
+        launcher.settings.set_own_mods(&server, "anna", true);
         let annas = launcher.folder_of("anna").unwrap();
         assert!(annas != game && annas.join("mods/a.txt").exists());
         assert_eq!(launcher.folder_of("bert").unwrap(), game);
-        assert!(
-            Settings::load(own.path()).has_own_mods(launcher.server.as_deref().unwrap(), "anna")
-        );
-        press(&mut launcher, "Use the shared mods instead", "own");
-        assert_eq!(launcher.folder_of("anna").unwrap(), game);
-        assert!(annas.join("mods/a.txt").exists(), "kept for another time");
     }
 
     /// What the server's account page tells of `anna`.
@@ -4313,7 +3878,7 @@ pub mod tests {
         escape(&mut launcher);
         assert!(empty(&launcher) && launcher.account.unfolded.is_none());
         fill(&mut launcher);
-        let _ = launcher.update(Message::ShowMods(false));
+        let _ = launcher.update(Message::ShowPlay);
         assert!(empty(&launcher) && !launcher.account.open);
     }
 
@@ -4430,7 +3995,7 @@ pub mod tests {
             r#"{"outcome":"done","did":"recovery","said":"Done.","codes":["AAAA-1","BBBB-2"]}"#;
         answers(&mut launcher, "anna", Act::Recovery, json);
         escape(&mut launcher);
-        let _ = launcher.update(Message::ShowMods(false));
+        let _ = launcher.update(Message::ShowPlay);
         let _ = launcher.update(Message::Account(Do::Of("bert".into())));
         let _ = launcher.update(Message::Account(Do::Show));
         assert_eq!(launcher.account.codes.len(), 2);
@@ -4448,7 +4013,7 @@ pub mod tests {
             r#"{"outcome":"code_needed","field":"code","from":"app","why":"Type the code."}"#;
         type_in(&mut launcher, Field::Password, "secret");
         launcher.account.working = Some(Act::Open);
-        let _ = launcher.update(Message::ShowMods(true));
+        let _ = launcher.update(Message::Explorer(explorer::Message::Show));
         let _ = launcher.update(Message::Account(Do::Show));
         answers(&mut launcher, "anna", Act::Open, asks);
         assert!(launcher.account.asks_code.is_none());
@@ -4463,7 +4028,7 @@ pub mod tests {
         launcher.account.working = Some(Act::Password);
         escape(&mut launcher);
         assert_eq!(launcher.account.unfolded, Some(Act::Password), "it still runs");
-        let _ = launcher.update(Message::ShowMods(true));
+        let _ = launcher.update(Message::Explorer(explorer::Message::Show));
         let _ = launcher.update(Message::Account(Do::Show));
         answers(&mut launcher, "anna", Act::Password, wrong);
         assert_eq!(spot(&launcher), Some(Spot::Under(Act::Password)));

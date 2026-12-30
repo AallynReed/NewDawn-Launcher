@@ -275,7 +275,6 @@ years = {count} год|{count} года|{count} лет
 [app]
 the_launchers_settings_were_damaged_so = Настройки лаунчера были повреждены, поэтому он начинает с новых. Снова выберите папку игры в настройках.
 title = Лаунчер {name}
-only_tmod_zip_and_tpack_files = Принимаются только файлы .tmod, .zip и .tpack; остальные пропущены.
 this_server_does_not_hand_out = Этот сервер не раздаёт файлы игры. Выберите в настройках папку, где они есть.
 sign_in_again_to_play = Войдите снова, чтобы играть.
 this_launcher_stays_signed_in = Этот лаунчер остаётся в аккаунте.
@@ -286,130 +285,55 @@ the_mods_could_not_be_checked = Не удалось проверить моды.
 the_server = Сервер
 close_the_game_first_then_update = Сначала закройте игру, затем обновите её.
 the_windows_could_not_be_arranged = Не удалось расставить окна: {why}
-trove_mods = Файлы модов
 another_servers_game_is_there_choose = Там игра другого сервера. Выберите отдельную папку.
 the_updated_launcher_did_not_start = Обновлённый лаунчер не запустился: {error}.
 the_game_of_crashed = Игра {name} аварийно закрылась.
 the_game_of_closed_right_after = Игра {name} закрылась сразу после запуска.
 
 [mods]
-popular = Популярные
-downloads = Загрузки
-updated = Обновлённые
-new = Новые
-name = Название
-likes = Лайки
-not_in_the_game_so_left = Нет в игре, поэтому пропущено: {gone}.
-that_stopped_halfway = Это прервалось на полпути.
-this_modpack_has_no_mods_yet = В этой сборке ещё нет модов.
-not_allowed_on_this_server = На этом сервере не разрешён.
-not_allowed_on_this_server_why = На этом сервере не разрешён. {why}
-not_every_rule_of_the_server = Не все правила сервера проверены. {why}
 the_list_of_mods_cannot_be = Не удаётся прочитать список модов.
-could_not_be_turned_on = Не удалось включить {name}: {why}
 could_not_be_turned_off = Не удалось выключить {name}: {why}
-the_locked_mods_could_not_be = Не удалось сохранить закреплённые моды: {error}.
-locked_so_not_changed = Закреплено, поэтому не изменено: {stayed}.
-the_locks_of_the_mods_are = Закрепления модов потеряны: {why}.
 that_did_not_work = Не получилось.
 the_mod_manager_does_not_know = Менеджер модов не умеет этого делать.
-no_answer_came = Ответ не пришёл.
-pack_installed = Установлен {count} мод.|Установлено {count} мода.|Установлено {count} модов.
-older_copies = {count} старая копия перемещена в папку mods\disabled.|{count} старые копии перемещены в папку mods\disabled.|{count} старых копий перемещено в папку mods\disabled.
+the_mods_hub_cannot_be_reached = Mods hub недоступен: {error}.
+the_mods_hubs_answer_cannot_be = Не удаётся прочитать ответ Mods hub.
+the_mods_hub_answered_with_an = Mods hub ответил ошибкой: {status}.
 
-[mods_view]
-install_the_game_first_then_add = Сначала установите игру, затем добавляйте моды здесь.
-changes_show_up_the_next_time = Изменения появятся при следующем запуске игры.
-is_removed = Мод {name} удалён.
-undo = Вернуть
-shared_mods = Общие моды
-use_the_shared_mods_instead = Использовать общие моды
-copying_the_mods = Копируем моды
-give_it_mods_of_its_own = Дать свои моды
-plays_with_the_shared_mods = {name} играет с общими модами.
-its_own_mods_start_as_a = Свои моды начинаются с копии общих.
-installed = Установленные
-mods_hub = Mods hub
-modpacks = Сборки
-trovesaurus = Trovesaurus
-update_all = Обновить все
-add_files = Добавить файлы
-share = Поделиться
-search_by_name_or_author = Название или автор
-search = Найти
-profile = Профиль
-none_yet = Пока нет
-delete = Удалить
-name_for_these_mods = Название набора
-save = Сохранить
-keep_which_mods_are_on_now = Запомнить как профиль, какие моды сейчас включены
-delete_this_profile_the_mods_stay = Удалить этот профиль; моды останутся
-sort_by = Порядок
-name = Название
-author = Автор
-newest = Новизна
-show = Показать
-all = Все
-all_on = Включить все
-all_off = Выключить все
-reading_the_mods = Читаем моды.
-no_mods_yet_find_some_under = Модов ещё нет. Найдите их в Mods hub или Trovesaurus или перетащите сюда файлы модов.
-changes_the_same_files_as = Меняет те же файлы, что и {clashes}.
-by = автор {author}
-working = Подождите
-update = Обновить
-accounts = Аккаунты
-turn_off = Выключить
-turn_on = Включить
-from_steam = Из Steam
-unlock = Открепить
-let_this_mod_be_updated_again = Снова разрешить обновлять этот мод
-lock = Закрепить
-keep_this_version_the_mod_is = Оставить эту версию: мод не обновляется
-remove = Удалить
-off = Выключен
-locked = Закреплён
-looking = Ищем.
-nothing_matches_that = Ничего не подходит.
-page_of = Страница {page} из {pages}
-previous = Назад
-next = Вперёд
-installing = Устанавливаем
-install = Установить
-details = Подробнее
-which_one = Какой?
-mods = Моды
+[explorer]
+game_files = Файлы игры
+could_not_be_read = Не удаётся прочитать файлы игры: {why}
+install_the_game_first = Сначала установите игру, и здесь появятся её файлы.
+nothing_found = Ничего не найдено.
+reading = Чтение файлов игры.
+read_again = Прочитать ещё раз
+search = Поиск файлов
+found = Найден {count} файл|Найдено {count} файла|Найдено {count} файлов
+select_found = Выбрать найденные
+select_all = Выбрать все
+collapse = Свернуть
+files = {count} файл|{count} файла|{count} файлов
+extracting = Извлечение: {done} из {total}.
+stop = Остановить
+selected = Выбран {count} файл, {size}|Выбрано {count} файла, {size}|Выбрано {count} файлов, {size}
+open_the_folder = Открыть папку
+clear = Снять выбор
+extract = Извлечь в папку
+extracted = Извлечён {count} файл.|Извлечено {count} файла.|Извлечено {count} файлов.
+kept = {count} файл уже был там с другим содержимым и остался прежним.|{count} файла уже были там с другим содержимым и остались прежними.|{count} файлов уже были там с другим содержимым и остались прежними.
+stopped = Остановлено.
+pick_a_folder_outside = Выберите папку вне папки игры.
+is_broken = Файл {file} повреждён. Проверьте файлы игры в настройках.
+
+[tabs]
 screenshots = Скриншоты
 play = Играть
 launcher_is_out = Вышел лаунчер {version}.
 update_it_now = Обновить сейчас
 server = Сервер
-by_downloads = автор {author}, {count} загрузка|автор {author}, {count} загрузки|автор {author}, {count} загрузок
-pack_of = {count} мод|{count} мода|{count} модов
-updates = {count} обновление|{count} обновления|{count} обновлений
 
 [apart]
 the_accounts_own_mods_could_not = Не удалось подготовить свои моды аккаунта: {error}.
 the_game_could_not_be_set = Не удалось подготовить игру без модов: {error}.
-
-[assign]
-cannot_be_read = Не удаётся прочитать {title}: {why}.
-it_has_no_mods_inside = внутри нет модов
-inside_is_not_a_mod = "{inner}" внутри не мод
-that_is_not_a_mod_file = Это не файл мода.
-was_not_added = Мод {name} не добавлен: {why}.
-who_plays_with = Кто играет с {title}?
-shared_mods = Общие моды
-through_the_shared_mods = {account}, через общие моды
-which_gets_mods_of_its_own = {account}, получит свои моды: копию общих и этот
-which_plays_with_the_shared_mods = {account}, сейчас играет с общими модами
-working = Подождите
-add = Добавить
-save = Сохранить
-tick_at_least_one_or_go = Отметьте хотя бы один или вернитесь и удалите мод.
-back = Назад
-who_plays_with_files = Кто играет с модами из {count} файла?|Кто играет с модами из {count} файлов?|Кто играет с модами из {count} файлов?
-who_plays_with_mods = Кто играет с {count} модом?|Кто играет с {count} модами?|Кто играет с {count} модами?
 
 [discord]
 playing_on = Играет на {server}
@@ -438,6 +362,7 @@ windows_could_not_forget_the_sign = Windows не смогла забыть вх�
 
 [look]
 gb = {size} ГБ
+kb = {size} КБ
 mb = {size} МБ
 point = ,
 
@@ -468,13 +393,6 @@ the_server_could_not_sign_you = Сервер не смог выполнить в
 is_missing_in = Нет {exe} в {folder}.
 the_game_could_not_be_started = Не удалось запустить игру: {error}.
 
-[profiles]
-the_profiles_cannot_be_read = Не удаётся прочитать профили: {error}.
-the_profiles_in_cannot_be_read = Не удаётся прочитать профили в {file}: {error}.
-the_profiles_cannot_be_saved = Не удаётся сохранить профили: {error}.
-a_profiles_name_has_1_to = В названии профиля от 1 до {longest} символов.
-there_can_be_profiles_delete_one = Профилей может быть {most}. Сначала удалите один.
-
 [rules]
 it_has_too_much_inside = внутри слишком много всего
 it_has_mods_too_deep_inside = моды вложены слишком глубоко
@@ -486,7 +404,7 @@ the_mods_could_not_be_checked = Не удалось проверить моды:
 could_not_be_turned_off = Мод {name} не разрешён на этом сервере, и его не удалось выключить: {error}. Сначала закройте игру.
 does_not_allow_so_it_is = {server} не разрешает {name}{why}, поэтому мод выключен. Нажмите "Играть" ещё раз.
 and_more = ещё {count}
-does_not_allow_so_they_are = {server} не разрешает {names}, поэтому эти моды выключены. Причина указана на вкладке "Моды". Нажмите "Играть" ещё раз.
+does_not_allow_so_they_are = {server} не разрешает {names}, поэтому эти моды выключены. Нажмите "Играть" ещё раз.
 
 [server]
 the_server_sent_details_that_this = Сервер прислал сведения, которые лаунчер не может использовать.
@@ -500,48 +418,6 @@ the_server_cannot_be_reached = Сервер недоступен: {other}.
 the_settings_could_not_be_saved = Не удалось сохранить настройки: {error}.
 that_folder_belongs_to_glyph_or = Эта папка принадлежит Glyph или Steam. Выберите другую, чтобы ваша обычная игра осталась как есть.
 the_launcher_did_not_put_the = Не лаунчер поместил игру в эту папку, поэтому он ничего там не меняет. Выберите пустую папку.
-
-[share]
-that_is_not_a_mod_code = Это не код модов.
-the_code_is_not_whole_copy = Код неполный. Скопируйте его целиком.
-the_code_names_something_that_is = В коде указано то, что не является модом.
-a_code_has_1_to_mods = В коде от 1 до {most} модов.
-the_mods_hub_cannot_be_reached = Mods hub недоступен: {error}.
-the_mods_hubs_answer_cannot_be = Не удаётся прочитать ответ Mods hub.
-the_mods_hub_answered_with_an = Mods hub ответил ошибкой: {status}.
-cannot_be_read = Не удаётся прочитать {name}: {error}.
-a_code_holds_mods_turn_some = Код вмещает {most} модов. Сначала выключите часть.
-the_mods_hub_answered = Mods hub ответил ошибкой: {status}
-it_did_not_arrive_as_the = пришёл не таким, какой он в Mods hub
-another_mod_in_the_game_has = у другого мода в игре такое же имя файла: {name}
-it_is_not_a_mod = это не мод: {error}
-its_name_does_not_fit_a = название не подходит для файла: {name}
-was_not_added = Мод {title} не добавлен: {why}.
-is_not_allowed_on_this_server = Мод {name} не разрешён на этом сервере.
-getting_the_mods_of_the_code = Получаем моды из кода.
-share_your_mods = Поделитесь модами
-asks_the_mods_hub_which_of = Спрашивает Mods hub, какие из включённых модов там есть, и делает из них код.
-copied = Скопировано
-copy_the_code = Копировать код
-the_mods_hub_has_none_of = В Mods hub нет ни одного из них.
-not_shared_as_they_are_not = Без этих модов, потому что их нет в Mods hub: {not}.
-asking_the_mods_hub = Запрашиваем Mods hub
-make_a_code = Создать код
-paste_a_code_here = Вставьте код сюда
-use_a_code = Использовать код
-shows_its_mods_first_nothing_is = Сначала показывает моды; ничего не добавится, пока вы не скажете.
-show_its_mods = Показать моды
-back = Назад
-in_the_game = В игре
-instead_of_yours = {size}, вместо вашего
-yours_is_locked_and_stays = Ваш закреплён и остаётся
-not_on_the_mods_hub_any = Больше нет в Mods hub
-turn_them_on = Включить
-turn_my_other_mods_off = Выключить остальные мои моды
-added = Добавлен {count} мод, и включены все моды из кода, какие можно.|Добавлено {count} мода, и включены все моды из кода, какие можно.|Добавлено {count} модов, и включены все моды из кода, какие можно.
-a_code_for = Код на {count} мод:|Код на {count} мода:|Код на {count} модов:
-get = Получить {count} мод, {size}|Получить {count} мода, {size}|Получить {count} модов, {size}
-the_mods_of_this_code = В этом коде {count} мод|В этом коде {count} мода|В этом коде {count} модов
 
 [shots]
 could_not_be_read = Не удалось прочитать {folder}: {error}.
@@ -573,6 +449,7 @@ the_game_in_could_not_be = Не удалось удалить игру в {folde
 what_the_launcher_did_not_put = То, что в {folder} поместил не лаунчер, осталось.
 could_not_be_removed = Не удалось удалить {path}: {error}.
 windows_list_of_apps_could_not = Не удалось изменить список приложений Windows: {error}.
+links_could_not_be_removed = Лаунчер не смог перестать открывать ссылки libretrv: {error}.
 
 [update]
 the_update_is_not_signed_by = Обновление не подписано создателями лаунчера.
@@ -594,21 +471,6 @@ sunfest = Солнцеворот
 shadowseve = Канун Теней
 turkeytopia = День Благодарения
 snowfest = Фестиваль Снега
-
-[link]
-a_web_page_asks = Веб-страница хочет дать вам моды
-get_the_pack = Она называет сборку {name} из Mods hub.
-get_the_mods = Она называет {count} мод из Mods hub: {names}.|Она называет {count} мода из Mods hub: {names}.|Она называет {count} модов из Mods hub: {names}.
-nothing_is_added_until = Лаунчер спросит Mods hub, когда вы скажете "да", и покажет всё до того, как что-то добавить.
-yes = Да, показать
-no = Нет
-the_link_cannot_be_used = Открытая ссылка не для этого лаунчера.
-install_the_game_first = Сначала установите игру, затем откройте ссылку снова.
-pack = Сборка {name}
-get_it = Получить
-the_pack_is_gone = В Mods hub нет модов из этой сборки.
-links_do_not_open = Windows не открывает ссылки libretrv: лаунчером: {error}.
-links_could_not_be_removed = Лаунчер не смог перестать открывать ссылки libretrv: {error}.
 
 [home]
 home = Главная

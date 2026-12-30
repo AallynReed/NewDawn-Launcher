@@ -46,14 +46,3 @@ An optional `next_build` in `launcher.json` is the build that the server moves t
 ```
 
 `name` is what the player reads, and `why` may be left out. At least one of the others is needed, and all that are there have to fit: `sha256` is of a file inside a mod or of the whole mod file, `path` is the file that it replaces, whole and in any case, and `mod` is an id on the Mods hub, known by the SHA-256 of its versions there. With both `sha256` and `path`, one file has to fit both. A `mod` rule needs the Mods hub's answer; the other two work without it. An entry that cannot be read is left out and logged.
-
-## Links for web pages
-
-The installed launcher opens `libretrv:` links, for this user alone, and stops when it is removed. There are two, of at most 2000 characters:
-
-```
-libretrv:pack/<owner>/<name>
-libretrv:mods/<code>
-```
-
-The first is a modpack on the Mods hub. `<code>` is what a share code has after `TRV-MODS-1:`, with `-` for `+`, `_` for `/` and no `=` at the end; longer codes have to be pasted. Names are 1 to 64 letters, digits, `-`, `_` and `.`, and do not start with a dot. A link cannot name a file or a web address, start the game or sign in. The mods go to the shared ones.

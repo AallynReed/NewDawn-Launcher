@@ -373,11 +373,6 @@ pub fn banner(bytes: &[u8]) -> Option<Banner> {
     pixels(bytes, 1920, 1080).map(|pixels| Banner::new(&pixels))
 }
 
-/// A picture for a list.
-pub fn small_picture(bytes: &[u8]) -> Option<iced::widget::image::Handle> {
-    shrunk(bytes, 192, 108)
-}
-
 /// `words` cut to `most` characters at a space.
 pub fn short(words: &str, most: usize) -> String {
     let words = words.split_whitespace().collect::<Vec<_>>().join(" ");

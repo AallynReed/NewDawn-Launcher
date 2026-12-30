@@ -8,59 +8,50 @@ mod account_view;
 mod ahead;
 mod apart;
 mod app;
-mod assign;
 mod banner;
 mod bug;
 mod discord;
+mod explorer;
 mod files;
 mod home;
 mod install;
 mod kept;
 mod keys;
-mod link;
 mod log;
 mod look;
 mod mods;
-mod mods_view;
 mod moving;
 mod network;
 mod one;
 mod pc;
 mod play;
-mod profiles;
 mod rules;
 mod scene;
 mod seasons;
 mod server;
 mod servers;
 mod settings;
-mod share;
 mod shots;
 mod switches;
+mod tabs;
 mod uninstall;
 mod update;
 mod view;
 
-pub const VERSION: &str = "2026.12.18b";
+pub const VERSION: &str = "2026.12.19b";
 
 fn main() -> iced::Result {
     log_panics();
     let own = settings::own_folder();
     texts::pick(settings::language(&own));
-    // First, so that nothing in a link counts as another argument.
-    let link = link::asked(std::env::args_os().skip(1));
-    if let Some(link) = &link {
-        if let Err(error) = link::hand_over(&own, link) {
-            log::Log::new(&own).error(&format!("The link was not handed over: {error}"), &[]);
-        }
-    } else if uninstall::asked() {
+    if uninstall::asked() {
         uninstall::run();
         return Ok(());
     }
     if install::settle() {
         return Ok(());
     }
-    let updated = link.is_none() && update::just_updated();
+    let updated = update::just_updated();
     let wait = std::time::Duration::from_secs(if updated { 15 } else { 0 });
     let _alone = match one::claim(&own, wait) {
         Ok(Some(alone)) => alone,

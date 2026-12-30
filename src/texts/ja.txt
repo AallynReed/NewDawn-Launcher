@@ -275,7 +275,6 @@ years = {count} 年
 [app]
 the_launchers_settings_were_damaged_so = ランチャーの設定が壊れていたため、新しい設定で起動しました。設定でゲームのフォルダーを選び直してください。
 title = {name} ランチャー
-only_tmod_zip_and_tpack_files = 使えるのは .tmod、.zip、.tpack のファイルだけです。他のファイルは除きました。
 this_server_does_not_hand_out = このサーバーはゲームのファイルを配布していません。設定で、ファイルのあるフォルダーを選んでください。
 sign_in_again_to_play = プレイするには、もう一度サインインしてください。
 this_launcher_stays_signed_in = このランチャーはサインインしたままです。
@@ -286,130 +285,55 @@ the_mods_could_not_be_checked = MOD を確認できませんでした。
 the_server = サーバー
 close_the_game_first_then_update = 先にゲームを閉じてから更新してください。
 the_windows_could_not_be_arranged = ウィンドウを並べられませんでした：{why}
-trove_mods = MOD のファイル
 another_servers_game_is_there_choose = そこには別のサーバーのゲームがあります。専用のフォルダーを選んでください。
 the_updated_launcher_did_not_start = 更新したランチャーが起動しませんでした：{error}。
 the_game_of_crashed = {name} のゲームがクラッシュしました。
 the_game_of_closed_right_after = {name} のゲームは起動してすぐに閉じました。
 
 [mods]
-popular = 人気
-downloads = ダウンロード数
-updated = 更新順
-new = 新着
-name = 名前
-likes = いいね
-not_in_the_game_so_left = ゲームにないため除きました：{gone}。
-that_stopped_halfway = 途中で止まりました。
-this_modpack_has_no_mods_yet = この MOD パックにはまだ MOD がありません。
-not_allowed_on_this_server = このサーバーでは許可されていません。
-not_allowed_on_this_server_why = このサーバーでは許可されていません。{why}
-not_every_rule_of_the_server = サーバーのルールをすべては確認できませんでした。{why}
 the_list_of_mods_cannot_be = MOD の一覧を読み込めません。
-could_not_be_turned_on = {name} をオンにできませんでした：{why}
 could_not_be_turned_off = {name} をオフにできませんでした：{why}
-the_locked_mods_could_not_be = ロックした MOD を保持できませんでした：{error}。
-locked_so_not_changed = ロック中のため変更していません：{stayed}。
-the_locks_of_the_mods_are = MOD のロックが失われました：{why}。
 that_did_not_work = うまくいきませんでした。
 the_mod_manager_does_not_know = MOD マネージャーはその操作に対応していません。
-no_answer_came = 返答がありませんでした。
-pack_installed = {count} 個の MOD をインストールしました。
-older_copies = 古いコピー {count} 個をフォルダー mods\disabled に移しました。
+the_mods_hub_cannot_be_reached = Mods hub に接続できません：{error}。
+the_mods_hubs_answer_cannot_be = Mods hub の返答を読み取れません。
+the_mods_hub_answered_with_an = Mods hub がエラーを返しました：{status}。
 
-[mods_view]
-install_the_game_first_then_add = 先にゲームをインストールしてから、ここで MOD を追加してください。
-changes_show_up_the_next_time = 変更は次にゲームを起動したときに反映されます。
-is_removed = {name} を削除しました。
-undo = 元に戻す
-shared_mods = 共通の MOD
-use_the_shared_mods_instead = 共通の MOD を使う
-copying_the_mods = MOD をコピー中
-give_it_mods_of_its_own = 専用の MOD を使う
-plays_with_the_shared_mods = {name} は共通の MOD でプレイします。
-its_own_mods_start_as_a = 専用の MOD は、共通の MOD のコピーから始まります。
-installed = インストール済み
-mods_hub = Mods hub
-modpacks = MOD パック
-trovesaurus = Trovesaurus
-update_all = すべて更新
-add_files = ファイルを追加
-share = 共有
-search_by_name_or_author = 名前または作者で検索
-search = 検索
-profile = プロファイル
-none_yet = まだありません
-delete = 削除
-name_for_these_mods = 構成の名前
-save = 保存
-keep_which_mods_are_on_now = 今オンの MOD をプロファイルとして保存
-delete_this_profile_the_mods_stay = このプロファイルを削除（MOD は残ります）
-sort_by = 並べ替え
-name = 名前
-author = 作者
-newest = 新しい順
-show = 表示
-all = すべて
-all_on = すべてオン
-all_off = すべてオフ
-reading_the_mods = MOD を読み込んでいます。
-no_mods_yet_find_some_under = まだ MOD がありません。Mods hub か Trovesaurus で探すか、MOD のファイルをここにドロップしてください。
-changes_the_same_files_as = {clashes} と同じファイルを変更します。
-by = 作者：{author}
-working = 処理中
-update = 更新
-accounts = アカウント
-turn_off = オフにする
-turn_on = オンにする
-from_steam = Steam から
-unlock = ロック解除
-let_this_mod_be_updated_again = この MOD をまた更新できるようにする
-lock = ロック
-keep_this_version_the_mod_is = このバージョンのままにし、更新しない
-remove = 削除
-off = オフ
-locked = ロック中
-looking = 探しています。
-nothing_matches_that = 一致するものがありません。
-page_of = {page} / {pages} ページ
-previous = 前へ
-next = 次へ
-installing = インストール中
-install = インストール
-details = 詳細
-which_one = どれにしますか？
-mods = MOD
+[explorer]
+game_files = ゲームファイル
+could_not_be_read = ゲームのファイルを読み込めません: {why}
+install_the_game_first = 先にゲームをインストールすると、ここでファイルを見られます。
+nothing_found = 見つかりませんでした。
+reading = ゲームのファイルを読み込んでいます。
+read_again = もう一度読み込む
+search = ファイルを検索
+found = {count} 件見つかりました
+select_found = 見つかったものを選択
+select_all = すべて選択
+collapse = 折りたたむ
+files = {count} ファイル
+extracting = 展開中: {total} のうち {done}。
+stop = 停止
+selected = {count} ファイルを選択中、{size}
+open_the_folder = フォルダーを開く
+clear = 選択を解除
+extract = フォルダーに展開
+extracted = {count} ファイルを展開しました。
+kept = {count} ファイルは内容の違うものが既にあるため、そのまま残しました。
+stopped = 停止しました。
+pick_a_folder_outside = ゲームのフォルダーの外を選んでください。
+is_broken = {file} が壊れています。設定でゲームのファイルを確認してください。
+
+[tabs]
 screenshots = スクリーンショット
 play = プレイ
 launcher_is_out = ランチャー {version} が出ました。
 update_it_now = 今すぐ更新
 server = サーバー
-by_downloads = 作者：{author}、{count} 回ダウンロード
-pack_of = MOD {count} 個
-updates = 更新 {count} 件
 
 [apart]
 the_accounts_own_mods_could_not = アカウント専用の MOD を準備できませんでした：{error}。
 the_game_could_not_be_set = MOD なしのゲームを準備できませんでした：{error}。
-
-[assign]
-cannot_be_read = {title} を読み込めません：{why}。
-it_has_no_mods_inside = 中に MOD がありません
-inside_is_not_a_mod = 中の「{inner}」は MOD ではありません
-that_is_not_a_mod_file = MOD のファイルではありません。
-was_not_added = {name} を追加しませんでした：{why}。
-who_plays_with = {title} を使うのは誰ですか？
-shared_mods = 共通の MOD
-through_the_shared_mods = {account}（共通の MOD で使用）
-which_gets_mods_of_its_own = {account}（専用の MOD になります：共通のコピーとこの MOD）
-which_plays_with_the_shared_mods = {account}（今は共通の MOD でプレイ）
-working = 処理中
-add = 追加
-save = 保存
-tick_at_least_one_or_go = 1 つ以上チェックするか、戻って MOD を削除してください。
-back = 戻る
-who_plays_with_files = この {count} 個のファイルの MOD を使うのは誰ですか？
-who_plays_with_mods = この {count} 個の MOD を使うのは誰ですか？
 
 [discord]
 playing_on = {server} でプレイ中
@@ -438,6 +362,7 @@ windows_could_not_forget_the_sign = Windows がサインイン情報を消去で
 
 [look]
 gb = {size} GB
+kb = {size} KB
 mb = {size} MB
 point = .
 
@@ -468,13 +393,6 @@ the_server_could_not_sign_you = サーバーでサインインできませんで
 is_missing_in = {folder} に {exe} がありません。
 the_game_could_not_be_started = ゲームを起動できませんでした：{error}。
 
-[profiles]
-the_profiles_cannot_be_read = プロファイルを読み込めません：{error}。
-the_profiles_in_cannot_be_read = {file} のプロファイルを読み込めません：{error}。
-the_profiles_cannot_be_saved = プロファイルを保存できません：{error}。
-a_profiles_name_has_1_to = プロファイルの名前は 1 から {longest} 文字です。
-there_can_be_profiles_delete_one = プロファイルは {most} 個までです。先に 1 つ削除してください。
-
 [rules]
 it_has_too_much_inside = 中身が多すぎます
 it_has_mods_too_deep_inside = 中の MOD の階層が深すぎます
@@ -486,7 +404,7 @@ the_mods_could_not_be_checked = MOD を確認できませんでした：{error}�
 could_not_be_turned_off = {name} はこのサーバーでは許可されていませんが、オフにできませんでした：{error}。先にゲームを閉じてください。
 does_not_allow_so_it_is = {server} は {name} を許可していないため{why}、オフにしました。もう一度「プレイ」を押してください。
 and_more = ほか {count} 個
-does_not_allow_so_they_are = {server} は {names} を許可していないため、オフにしました。理由は「MOD」タブにあります。もう一度「プレイ」を押してください。
+does_not_allow_so_they_are = {server} は {names} を許可していないため、オフにしました。もう一度「プレイ」を押してください。
 
 [server]
 the_server_sent_details_that_this = サーバーから、このランチャーでは使えない情報が届きました。
@@ -500,48 +418,6 @@ the_server_cannot_be_reached = サーバーに接続できません：{other}。
 the_settings_could_not_be_saved = 設定を保存できませんでした：{error}。
 that_folder_belongs_to_glyph_or = そのフォルダーは Glyph か Steam のものです。普段のゲームに影響しないよう、別のフォルダーを選んでください。
 the_launcher_did_not_put_the = そのフォルダーのゲームはランチャーが入れたものではないため、何も変更しません。空のフォルダーを選んでください。
-
-[share]
-that_is_not_a_mod_code = MOD のコードではありません。
-the_code_is_not_whole_copy = コードが途中で切れています。すべてコピーしてください。
-the_code_names_something_that_is = コードに MOD ではないものが含まれています。
-a_code_has_1_to_mods = コードに入る MOD は 1 から {most} 個です。
-the_mods_hub_cannot_be_reached = Mods hub に接続できません：{error}。
-the_mods_hubs_answer_cannot_be = Mods hub の返答を読み取れません。
-the_mods_hub_answered_with_an = Mods hub がエラーを返しました：{status}。
-cannot_be_read = {name} を読み込めません：{error}。
-a_code_holds_mods_turn_some = コードに入る MOD は {most} 個までです。先にいくつかオフにしてください。
-the_mods_hub_answered = Mods hub がエラーを返しました：{status}
-it_did_not_arrive_as_the = Mods hub のものと内容が違います
-another_mod_in_the_game_has = ゲームの別の MOD が同じファイル名 {name} を使っています
-it_is_not_a_mod = MOD ではありません：{error}
-its_name_does_not_fit_a = 名前をファイル名に使えません：{name}
-was_not_added = {title} を追加しませんでした：{why}。
-is_not_allowed_on_this_server = {name} はこのサーバーでは許可されていません。
-getting_the_mods_of_the_code = コードの MOD を取得しています。
-share_your_mods = MOD を共有する
-asks_the_mods_hub_which_of = オンの MOD のうち Mods hub にあるものを問い合わせ、コードを作ります。
-copied = コピーしました
-copy_the_code = コードをコピー
-the_mods_hub_has_none_of = Mods hub にはどれもありません。
-not_shared_as_they_are_not = Mods hub にないため、共有されません：{not}。
-asking_the_mods_hub = Mods hub に問い合わせ中
-make_a_code = コードを作る
-paste_a_code_here = ここにコードを貼り付け
-use_a_code = コードを使う
-shows_its_mods_first_nothing_is = 先に MOD を表示します。あなたが承認するまで何も追加しません。
-show_its_mods = MOD を表示
-back = 戻る
-in_the_game = ゲームにあります
-instead_of_yours = {size}、今のものと入れ替え
-yours_is_locked_and_stays = ロック中のため、そのまま残ります
-not_on_the_mods_hub_any = Mods hub にもうありません
-turn_them_on = オンにする
-turn_my_other_mods_off = 他の MOD をオフにする
-added = {count} 個の MOD を追加し、コードの MOD のうち使えるものをすべてオンにしました。
-a_code_for = MOD {count} 個のコード：
-get = MOD {count} 個を取得、{size}
-the_mods_of_this_code = このコードの MOD（{count} 個）
 
 [shots]
 could_not_be_read = {folder} を読み込めませんでした：{error}。
@@ -573,6 +449,7 @@ the_game_in_could_not_be = {folder} のゲームを削除できませんでし�
 what_the_launcher_did_not_put = {folder} にある、ランチャーが入れたものではないファイルは残っています。
 could_not_be_removed = {path} を削除できませんでした：{error}。
 windows_list_of_apps_could_not = Windows のアプリの一覧を変更できませんでした：{error}。
+links_could_not_be_removed = libretrv: リンクの設定を解除できませんでした：{error}。
 
 [update]
 the_update_is_not_signed_by = この更新には、ランチャーの作者の署名がありません。
@@ -594,21 +471,6 @@ sunfest = Sunfest
 shadowseve = Shadow's Eve
 turkeytopia = Turkeytopia
 snowfest = Snowfest
-
-[link]
-a_web_page_asks = ウェブページが MOD を渡そうとしています
-get_the_pack = Mods hub の MOD パック {name} を指定しています。
-get_the_mods = Mods hub の MOD {count} 個を指定しています：{names}。
-nothing_is_added_until = 承認すると、ランチャーが Mods hub に問い合わせ、何かを追加する前に内容を表示します。
-yes = はい、表示する
-no = いいえ
-the_link_cannot_be_used = 開いたリンクは、このランチャー用のものではありません。
-install_the_game_first = 先にゲームをインストールしてから、リンクをもう一度開いてください。
-pack = MOD パック {name}
-get_it = 取得
-the_pack_is_gone = この MOD パックの MOD は Mods hub にありません。
-links_do_not_open = libretrv: リンクをランチャーで開くように設定できませんでした：{error}。
-links_could_not_be_removed = libretrv: リンクの設定を解除できませんでした：{error}。
 
 [home]
 home = ホーム

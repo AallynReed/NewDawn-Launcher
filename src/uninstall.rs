@@ -14,7 +14,7 @@ use winreg::enums::HKEY_CURRENT_USER;
 
 use crate::files::{self, Made, OWN};
 use crate::settings::{self, Settings};
-use crate::{VERSION, apart, install, kept, link, moving, one, pc, play};
+use crate::{VERSION, apart, install, kept, moving, one, pc, play};
 
 const ASKED: &str = "--uninstall";
 const TITLE: &str = "New Dawn Launcher";
@@ -67,7 +67,7 @@ pub fn run() {
     let settings = Settings::load(&own);
     let Some(with_game) = ask(&settings, &own) else { return };
     drop(lock);
-    let out = Out { own: &own, key: APPS, links: link::CLASS, places: install::PLACES };
+    let out = Out { own: &own, key: APPS, links: LINKS, places: install::PLACES };
     match out.remove(&settings, with_game) {
         Ok(None) => {}
         Ok(Some(left)) => say(MessageLevel::Info, &left),
@@ -118,6 +118,25 @@ fn what_goes(settings: &Settings, own: &Path, game: &Path) -> Option<String> {
     })
 }
 
+/// Where Windows keeps which program opens `libretrv:` links, for this user alone.
+pub const LINKS: &str = r"Software\Classes\libretrv";
+const OPENS: &str = r"shell\open\command";
+
+fn opener(home: &Path) -> String {
+    format!("\"{}\" --link \"%1\"", home.display())
+}
+
+/// Ends that the launcher `home` opens the links of `class`, unless another program has them.
+pub fn end_links(class: &str, home: &Path) -> io::Result<()> {
+    let user = RegKey::predef(HKEY_CURRENT_USER);
+    let opens = user.open_subkey(format!(r"{class}\{OPENS}"));
+    let opens = opens.and_then(|key| key.get_value::<String, _>(""));
+    if opens.is_ok_and(|opens| opens == opener(home)) {
+        return user.delete_subkey_all(class);
+    }
+    Ok(())
+}
+
 /// What is removed besides the game.
 struct Out<'a> {
     own: &'a Path,
@@ -155,8 +174,8 @@ impl Out<'_> {
             kept::forget(server, "")?;
         }
         install::remove_shortcuts(&own.join(install::NAME), self.places)?;
-        link::unregister(self.links, &own.join(install::NAME))
-            .map_err(|error| t!("link.links_could_not_be_removed", error))?;
+        end_links(self.links, &own.join(install::NAME))
+            .map_err(|error| t!("uninstall.links_could_not_be_removed", error))?;
         for file in own_files(own) {
             fs::remove_file(&file).map_err(|error| {
                 t!("uninstall.could_not_be_removed", path = file.display(), error)
@@ -203,8 +222,8 @@ fn own_files(own: &Path) -> Vec<PathBuf> {
         "launcher.log",
         "launcher.before.log",
         "show",
-        link::FILES[0],
-        link::FILES[1],
+        "link",
+        "link.new",
         "games.json",
         "server.pem",
         settings::SERVER_FILE,
@@ -337,15 +356,12 @@ mod tests {
         assert_eq!(names(Path::new(&places)), ["New Dawn Launcher.lnk"]);
 
         let links = Key::new("links");
-        let opens = |path: &str| {
-            let class = links.open().ok()?.open_subkey(path).ok()?;
-            class.get_value::<String, _>("").ok()
+        let opened_by = |exe: &Path| {
+            let class = RegKey::predef(HKEY_CURRENT_USER).create_subkey(&links.0).unwrap().0;
+            class.create_subkey(OPENS).unwrap().0.set_value("", &opener(exe)).unwrap();
         };
-        link::hand_over(&own, "libretrv:pack/amy/hat").unwrap();
-        link::register(&links.0, &exe).unwrap();
-        assert!(links.open().unwrap().get_value::<String, _>("URL Protocol").is_ok());
-        let command = format!(r#""{}" --link "%1""#, exe.display());
-        assert_eq!(opens(r"shell\open\command"), Some(command));
+        put(&own, "link", "libretrv:pack/amy/hat");
+        opened_by(&exe);
 
         let out = Out { own: &own, key: &key.0, links: &links.0, places: &places };
         assert_eq!(out.remove(&settings, false), Ok(None));
@@ -357,7 +373,7 @@ mod tests {
         let account = &settings.accounts[0];
         assert!(kept::load(&account.server, &account.name).is_none());
 
-        link::register(&links.0, Path::new(r"C:\other.exe")).unwrap();
+        opened_by(Path::new(r"C:\other.exe"));
         assert_eq!(out.remove(&settings, true), Ok(None));
         assert_eq!(names(&own), ["LibreTRV-Launcher.exe", "notes.txt"]);
         assert!(links.open().is_ok(), "another program has the links now");

@@ -486,6 +486,7 @@ impl Settings {
         self.own_mods.iter().any(|account| account.server == server && account.name == name)
     }
 
+    #[cfg(test)]
     pub fn set_own_mods(&mut self, server: &str, name: &str, own: bool) {
         self.own_mods.retain(|account| account.server != server || account.name != name);
         if own {

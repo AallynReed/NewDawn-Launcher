@@ -13,7 +13,7 @@ use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::{assign, files, look, mods, share};
+use crate::{files, look, mods};
 
 /// The most rules that are taken from a server.
 const MOST: usize = 2000;
@@ -72,7 +72,7 @@ fn rule(entry: &Value) -> Option<Rule> {
     let sha256 = sha256.map(|hash| hash.to_lowercase());
     let path = path.map(|path| plain(&path));
     let is_hash = |hash: &String| hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit());
-    let fits = id.as_ref().is_none_or(|id| share::is_id(id))
+    let fits = id.as_ref().is_none_or(|id| mods::is_id(id))
         && sha256.as_ref().is_none_or(is_hash)
         && path.as_ref().is_none_or(|path| !path.is_empty())
         && (id.is_some() || sha256.is_some() || path.is_some());
@@ -224,7 +224,7 @@ fn known(file: &Path) -> Arc<Result<Inside, String>> {
         }
         let bytes = fs::read(file).map_err(|error| error.to_string())?;
         let name = file.file_name().unwrap_or_default().to_string_lossy();
-        inside(name.strip_suffix(assign::OFF).unwrap_or(&name), &bytes)
+        inside(name.strip_suffix(mods::OFF).unwrap_or(&name), &bytes)
     };
     let read = Arc::new(read());
     files::lock(&SEEN).insert(file.to_owned(), (size, changed, Arc::clone(&read)));
@@ -248,7 +248,7 @@ fn of_hub(hub: &str, rules: &[Rule]) -> (HashMap<String, HashSet<String>>, Optio
             all.insert(id.clone(), hashes.clone());
             continue;
         }
-        match share::releases(hub, id) {
+        match mods::releases(hub, id) {
             Ok(hashes) => {
                 files::lock(&KEPT).insert(slot, (Instant::now(), hashes.clone()));
                 all.insert(id.clone(), hashes);
@@ -326,18 +326,16 @@ pub fn enforce(rules: &[Rule], folder: &Path) -> Result<(Vec<Broken>, Option<Str
             t!("rules.could_not_be_turned_off", name, error)
         })?;
     }
-    let steam = mods::mine(folder)?.into_iter().filter(|one| one.workshop && one.on);
-    let steam: Vec<PathBuf> = steam.map(|one| one.path.into()).collect();
-    let (steam, _) = broken(rules, &steam);
+    let (steam, _) = broken(rules, &mods::from_steam(folder)?);
     let paths: Vec<String> = steam.iter().map(|one| one.file.display().to_string()).collect();
-    mods::turn(folder, &paths, false)?;
+    mods::turn_off(folder, &paths)?;
     all.extend(steam);
     Ok((all, trouble))
 }
 
 fn turn_off(file: &Path) -> std::io::Result<()> {
     let mut off = file.as_os_str().to_owned();
-    off.push(assign::OFF);
+    off.push(mods::OFF);
     // A mod that is there twice, on and off: the one that is on goes over the other.
     fs::rename(file, off)
 }
@@ -345,16 +343,15 @@ fn turn_off(file: &Path) -> std::io::Result<()> {
 /// What the player is told when mods were turned off before a start.
 pub fn told(server: &str, all: &[Broken]) -> String {
     const SHOWN: usize = 4;
+    let why = |one: &Broken| match one.why.trim_end_matches('.') {
+        "" => String::new(),
+        why => format!(" ({why})"),
+    };
     if let [one] = all {
-        let why = match one.why.trim_end_matches('.') {
-            "" => String::new(),
-            why => format!(" ({why})"),
-        };
-        let name = &one.name;
-        return t!("rules.does_not_allow_so_it_is", server, name, why);
+        return t!("rules.does_not_allow_so_it_is", server, name = one.name, why = why(one));
     }
-    let mut names: Vec<String> =
-        all.iter().take(SHOWN).map(|one| look::short(&one.name, 30)).collect();
+    let named = |one: &Broken| look::short(&one.name, 30) + &why(one);
+    let mut names: Vec<String> = all.iter().take(SHOWN).map(named).collect();
     if all.len() > SHOWN {
         names.push(t!("rules.and_more", count = all.len() - SHOWN));
     }

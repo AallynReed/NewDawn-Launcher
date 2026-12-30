@@ -275,7 +275,6 @@ years = {count} year|{count} years
 [app]
 the_launchers_settings_were_damaged_so = The launcher's settings were damaged, so it starts with new ones. Choose your game folder in Settings again.
 title = {name} Launcher
-only_tmod_zip_and_tpack_files = Only .tmod, .zip and .tpack files are taken; the others are left out.
 this_server_does_not_hand_out = This server does not hand out the game's files. Choose the folder that has them in Settings.
 sign_in_again_to_play = Sign in again to play.
 this_launcher_stays_signed_in = This launcher stays signed in.
@@ -286,130 +285,55 @@ the_mods_could_not_be_checked = The mods could not be checked.
 the_server = The server
 close_the_game_first_then_update = Close the game first, then update it.
 the_windows_could_not_be_arranged = The windows could not be arranged: {why}
-trove_mods = Mod files
 another_servers_game_is_there_choose = Another server's game is there. Choose a folder of its own.
 the_updated_launcher_did_not_start = The updated launcher did not start: {error}.
 the_game_of_crashed = The game of {name} crashed.
 the_game_of_closed_right_after = The game of {name} closed right after it started.
 
 [mods]
-popular = Popular
-downloads = Downloads
-updated = Updated
-new = New
-name = Name
-likes = Likes
-not_in_the_game_so_left = Not in the game, so left out: {gone}.
-that_stopped_halfway = That stopped halfway.
-this_modpack_has_no_mods_yet = This modpack has no mods yet.
-not_allowed_on_this_server = Not allowed on this server.
-not_allowed_on_this_server_why = Not allowed on this server. {why}
-not_every_rule_of_the_server = Not every rule of the server was checked. {why}
 the_list_of_mods_cannot_be = The list of mods cannot be read.
-could_not_be_turned_on = {name} could not be turned on: {why}
 could_not_be_turned_off = {name} could not be turned off: {why}
-the_locked_mods_could_not_be = The locked mods could not be kept: {error}.
-locked_so_not_changed = Locked, so not changed: {stayed}.
-the_locks_of_the_mods_are = The locks of the mods are lost: {why}.
 that_did_not_work = That did not work.
 the_mod_manager_does_not_know = The mod manager does not know how to do that.
-no_answer_came = No answer came.
-pack_installed = {count} mod installed.|{count} mods installed.
-older_copies = {count} older copy went to the folder mods\disabled.|{count} older copies went to the folder mods\disabled.
+the_mods_hub_cannot_be_reached = The Mods hub cannot be reached: {error}.
+the_mods_hubs_answer_cannot_be = The Mods hub's answer cannot be read.
+the_mods_hub_answered_with_an = The Mods hub answered with an error: {status}.
 
-[mods_view]
-install_the_game_first_then_add = Install the game first, then add mods here.
-changes_show_up_the_next_time = Changes show up the next time the game starts.
-is_removed = {name} is removed.
-undo = Undo
-shared_mods = Shared mods
-use_the_shared_mods_instead = Use the shared mods instead
-copying_the_mods = Copying the mods
-give_it_mods_of_its_own = Give it mods of its own
-plays_with_the_shared_mods = {name} plays with the shared mods.
-its_own_mods_start_as_a = Its own mods start as a copy of the shared ones.
-installed = Installed
-mods_hub = Mods hub
-modpacks = Modpacks
-trovesaurus = Trovesaurus
-update_all = Update all
-add_files = Add files
-share = Share
-search_by_name_or_author = Search by name or author
-search = Search
-profile = Profile
-none_yet = None yet
-delete = Delete
-name_for_these_mods = Name for these mods
-save = Save
-keep_which_mods_are_on_now = Keep which mods are on now as a profile
-delete_this_profile_the_mods_stay = Delete this profile; the mods stay
-sort_by = Sort by
-name = Name
-author = Author
-newest = Newest
-show = Show
-all = All
-all_on = All on
-all_off = All off
-reading_the_mods = Reading the mods.
-no_mods_yet_find_some_under = No mods yet. Find some under Mods hub or Trovesaurus, or drop mod files here.
-changes_the_same_files_as = Changes the same files as {clashes}.
-by = by {author}
-working = Working
-update = Update
-accounts = Accounts
-turn_off = Turn off
-turn_on = Turn on
-from_steam = From Steam
-unlock = Unlock
-let_this_mod_be_updated_again = Let this mod be updated again
-lock = Lock
-keep_this_version_the_mod_is = Keep this version: the mod is not updated
-remove = Remove
-off = Off
-locked = Locked
-looking = Looking.
-nothing_matches_that = Nothing matches that.
-page_of = Page {page} of {pages}
-previous = Previous
-next = Next
-installing = Installing
-install = Install
-details = Details
-which_one = Which one?
-mods = Mods
+[explorer]
+game_files = Game files
+could_not_be_read = The game's files cannot be read: {why}
+install_the_game_first = Install the game first, then look through its files here.
+nothing_found = Nothing found.
+reading = Reading the game's files.
+read_again = Read again
+search = Search files
+found = {count} file found|{count} files found
+select_found = Select found
+select_all = Select all
+collapse = Collapse
+files = {count} file|{count} files
+extracting = Extracting: {done} of {total}.
+stop = Stop
+selected = {count} file selected, {size}|{count} files selected, {size}
+open_the_folder = Open the folder
+clear = Clear
+extract = Extract to a folder
+extracted = {count} file extracted.|{count} files extracted.
+kept = {count} file was already there with other contents and stays as it is.|{count} files were already there with other contents and stay as they are.
+stopped = Stopped.
+pick_a_folder_outside = Pick a folder outside the game's own.
+is_broken = {file} is damaged. Check the game's files in the settings.
+
+[tabs]
 screenshots = Screenshots
 play = Play
 launcher_is_out = Launcher {version} is out.
 update_it_now = Update it now
 server = Server
-by_downloads = by {author}, {count} download|by {author}, {count} downloads
-pack_of = {count} mod|{count} mods
-updates = {count} update|{count} updates
 
 [apart]
 the_accounts_own_mods_could_not = The account's own mods could not be set up: {error}.
 the_game_could_not_be_set = The game could not be set up without mods: {error}.
-
-[assign]
-cannot_be_read = {title} cannot be read: {why}.
-it_has_no_mods_inside = it has no mods inside
-inside_is_not_a_mod = "{inner}" inside is not a mod
-that_is_not_a_mod_file = That is not a mod file.
-was_not_added = {name} was not added: {why}.
-who_plays_with = Who plays with {title}?
-shared_mods = Shared mods
-through_the_shared_mods = {account}, through the shared mods
-which_gets_mods_of_its_own = {account}, which gets mods of its own: a copy of the shared ones and this
-which_plays_with_the_shared_mods = {account}, which plays with the shared mods now
-working = Working
-add = Add
-save = Save
-tick_at_least_one_or_go = Tick at least one, or go back and remove the mod.
-back = Back
-who_plays_with_files = Who plays with the mods in this file?|Who plays with the mods in these {count} files?
-who_plays_with_mods = Who plays with this mod?|Who plays with these {count} mods?
 
 [discord]
 playing_on = Playing on {server}
@@ -438,6 +362,7 @@ windows_could_not_forget_the_sign = Windows could not forget the sign-in: {error
 
 [look]
 gb = {size} GB
+kb = {size} KB
 mb = {size} MB
 point = .
 
@@ -468,13 +393,6 @@ the_server_could_not_sign_you = The server could not sign you in. Try again late
 is_missing_in = {exe} is missing in {folder}.
 the_game_could_not_be_started = The game could not be started: {error}.
 
-[profiles]
-the_profiles_cannot_be_read = The profiles cannot be read: {error}.
-the_profiles_in_cannot_be_read = The profiles in {file} cannot be read: {error}.
-the_profiles_cannot_be_saved = The profiles cannot be saved: {error}.
-a_profiles_name_has_1_to = A profile's name has 1 to {longest} characters.
-there_can_be_profiles_delete_one = There can be {most} profiles. Delete one first.
-
 [rules]
 it_has_too_much_inside = it has too much inside
 it_has_mods_too_deep_inside = it has mods too deep inside
@@ -486,7 +404,7 @@ the_mods_could_not_be_checked = The mods could not be checked: {error}.
 could_not_be_turned_off = {name} is not allowed on this server and could not be turned off: {error}. Close the game first.
 does_not_allow_so_it_is = {server} does not allow {name}{why}, so it is off now. Press Play again.
 and_more = {count} more
-does_not_allow_so_they_are = {server} does not allow {names}, so they are off now. The Mods tab says why. Press Play again.
+does_not_allow_so_they_are = {server} does not allow {names}, so they are off now. Press Play again.
 
 [server]
 the_server_sent_details_that_this = The server sent details that this launcher cannot use.
@@ -500,48 +418,6 @@ the_server_cannot_be_reached = The server cannot be reached: {other}.
 the_settings_could_not_be_saved = The settings could not be saved: {error}.
 that_folder_belongs_to_glyph_or = That folder belongs to Glyph or Steam. Choose another one, so that your normal game stays as it is.
 the_launcher_did_not_put_the = The launcher did not put the game in that folder, so it changes nothing there. Choose an empty folder.
-
-[share]
-that_is_not_a_mod_code = That is not a mod code.
-the_code_is_not_whole_copy = The code is not whole. Copy all of it.
-the_code_names_something_that_is = The code names something that is not a mod.
-a_code_has_1_to_mods = A code has 1 to {most} mods.
-the_mods_hub_cannot_be_reached = The Mods hub cannot be reached: {error}.
-the_mods_hubs_answer_cannot_be = The Mods hub's answer cannot be read.
-the_mods_hub_answered_with_an = The Mods hub answered with an error: {status}.
-cannot_be_read = {name} cannot be read: {error}.
-a_code_holds_mods_turn_some = A code holds {most} mods. Turn some off first.
-the_mods_hub_answered = the Mods hub answered with an error: {status}
-it_did_not_arrive_as_the = it did not arrive as the Mods hub has it
-another_mod_in_the_game_has = another mod in the game has the file name {name}
-it_is_not_a_mod = it is not a mod: {error}
-its_name_does_not_fit_a = its name does not fit a file: {name}
-was_not_added = {title} was not added: {why}.
-is_not_allowed_on_this_server = {name} is not allowed on this server.
-getting_the_mods_of_the_code = Getting the mods of the code.
-share_your_mods = Share your mods
-asks_the_mods_hub_which_of = Asks the Mods hub which of the mods that are on it has, and makes a code of them.
-copied = Copied
-copy_the_code = Copy the code
-the_mods_hub_has_none_of = The Mods hub has none of them.
-not_shared_as_they_are_not = Not shared, as they are not on the Mods hub: {not}.
-asking_the_mods_hub = Asking the Mods hub
-make_a_code = Make a code
-paste_a_code_here = Paste a code here
-use_a_code = Use a code
-shows_its_mods_first_nothing_is = Shows its mods first; nothing is added until you say so.
-show_its_mods = Show its mods
-back = Back
-in_the_game = In the game
-instead_of_yours = {size}, instead of yours
-yours_is_locked_and_stays = Yours is locked and stays
-not_on_the_mods_hub_any = Not on the Mods hub any more
-turn_them_on = Turn them on
-turn_my_other_mods_off = Turn my other mods off
-added = {count} mod added, and all of the code's that could be are on.|{count} mods added, and all of the code's that could be are on.
-a_code_for = A code for {count} mod:|A code for {count} mods:
-get = Get {count} mod, {size}|Get {count} mods, {size}
-the_mods_of_this_code = The mod of this code|The {count} mods of this code
 
 [shots]
 could_not_be_read = {folder} could not be read: {error}.
@@ -573,6 +449,7 @@ the_game_in_could_not_be = The game in {folder} could not be removed: {error}.
 what_the_launcher_did_not_put = What the launcher did not put in {folder} is still there.
 could_not_be_removed = {path} could not be removed: {error}.
 windows_list_of_apps_could_not = Windows' list of apps could not be changed: {error}.
+links_could_not_be_removed = The launcher could not stop opening libretrv: links: {error}.
 
 [update]
 the_update_is_not_signed_by = The update is not signed by the launcher's makers.
@@ -594,21 +471,6 @@ sunfest = Sunfest
 shadowseve = Shadow's Eve
 turkeytopia = Turkeytopia
 snowfest = Snowfest
-
-[link]
-a_web_page_asks = A web page wants to give you mods
-get_the_pack = It names the modpack {name} on the Mods hub.
-get_the_mods = It names {count} mod on the Mods hub: {names}.|It names {count} mods on the Mods hub: {names}.
-nothing_is_added_until = The launcher asks the Mods hub about it once you say yes, and shows it before anything is added.
-yes = Yes, show it
-no = No
-the_link_cannot_be_used = The link that was opened is not one for this launcher.
-install_the_game_first = Install the game first, then open the link again.
-pack = Modpack {name}
-get_it = Get it
-the_pack_is_gone = The Mods hub has no mods in this modpack.
-links_do_not_open = Windows does not open libretrv: links with the launcher: {error}.
-links_could_not_be_removed = The launcher could not stop opening libretrv: links: {error}.
 
 [home]
 home = Home

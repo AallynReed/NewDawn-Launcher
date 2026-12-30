@@ -275,7 +275,6 @@ years = {count}년
 [app]
 the_launchers_settings_were_damaged_so = 런처 설정이 손상되어 새 설정으로 시작합니다. 설정에서 게임 폴더를 다시 선택하세요.
 title = {name} 런처
-only_tmod_zip_and_tpack_files = .tmod, .zip, .tpack 파일만 받으며 나머지는 제외됩니다.
 this_server_does_not_hand_out = 이 서버는 게임 파일을 제공하지 않습니다. 설정에서 파일이 있는 폴더를 선택하세요.
 sign_in_again_to_play = 플레이하려면 다시 로그인하세요.
 this_launcher_stays_signed_in = 이 런처는 로그인 상태를 유지합니다.
@@ -286,130 +285,55 @@ the_mods_could_not_be_checked = 모드를 확인하지 못했습니다.
 the_server = 서버
 close_the_game_first_then_update = 먼저 게임을 닫은 다음 업데이트하세요.
 the_windows_could_not_be_arranged = 창을 정렬하지 못했습니다: {why}
-trove_mods = 모드 파일
 another_servers_game_is_there_choose = 그곳에는 다른 서버의 게임이 있습니다. 별도의 폴더를 선택하세요.
 the_updated_launcher_did_not_start = 업데이트된 런처가 시작되지 않았습니다: {error}.
 the_game_of_crashed = {name}의 게임이 비정상 종료되었습니다.
 the_game_of_closed_right_after = {name}의 게임이 시작하자마자 닫혔습니다.
 
 [mods]
-popular = 인기
-downloads = 다운로드 수
-updated = 최근 업데이트
-new = 새 모드
-name = 이름
-likes = 좋아요
-not_in_the_game_so_left = 게임에 없어 제외함: {gone}.
-that_stopped_halfway = 도중에 중단되었습니다.
-this_modpack_has_no_mods_yet = 이 모드팩에는 아직 모드가 없습니다.
-not_allowed_on_this_server = 이 서버에서 허용되지 않습니다.
-not_allowed_on_this_server_why = 이 서버에서 허용되지 않습니다. {why}
-not_every_rule_of_the_server = 서버의 규칙을 모두 확인하지는 못했습니다. {why}
 the_list_of_mods_cannot_be = 모드 목록을 읽을 수 없습니다.
-could_not_be_turned_on = {name} 모드를 켜지 못했습니다: {why}
 could_not_be_turned_off = {name} 모드를 끄지 못했습니다: {why}
-the_locked_mods_could_not_be = 잠긴 모드를 보존하지 못했습니다: {error}.
-locked_so_not_changed = 잠겨 있어 바꾸지 않음: {stayed}.
-the_locks_of_the_mods_are = 모드의 잠금 정보가 사라졌습니다: {why}.
 that_did_not_work = 작업이 되지 않았습니다.
 the_mod_manager_does_not_know = 모드 관리자가 지원하지 않는 작업입니다.
-no_answer_came = 응답이 오지 않았습니다.
-pack_installed = 모드 {count}개를 설치했습니다.
-older_copies = 이전 사본 {count}개를 mods\disabled 폴더로 옮겼습니다.
+the_mods_hub_cannot_be_reached = Mods hub에 연결할 수 없습니다: {error}.
+the_mods_hubs_answer_cannot_be = Mods hub의 응답을 읽을 수 없습니다.
+the_mods_hub_answered_with_an = Mods hub가 오류로 응답했습니다: {status}.
 
-[mods_view]
-install_the_game_first_then_add = 먼저 게임을 설치한 다음 여기에서 모드를 추가하세요.
-changes_show_up_the_next_time = 변경한 내용은 다음에 게임을 시작할 때 적용됩니다.
-is_removed = {name} 모드를 제거했습니다.
-undo = 되돌리기
-shared_mods = 공용 모드
-use_the_shared_mods_instead = 공용 모드 사용
-copying_the_mods = 모드를 복사하는 중
-give_it_mods_of_its_own = 전용 모드 주기
-plays_with_the_shared_mods = {name} 계정은 공용 모드로 플레이합니다.
-its_own_mods_start_as_a = 전용 모드는 공용 모드의 사본으로 시작합니다.
-installed = 설치됨
-mods_hub = Mods hub
-modpacks = 모드팩
-trovesaurus = Trovesaurus
-update_all = 모두 업데이트
-add_files = 파일 추가
-share = 공유
-search_by_name_or_author = 이름이나 제작자로 검색
-search = 검색
-profile = 프로필
-none_yet = 아직 없음
-delete = 삭제
-name_for_these_mods = 이 모드 구성의 이름
-save = 저장
-keep_which_mods_are_on_now = 지금 켜져 있는 모드를 프로필로 저장
-delete_this_profile_the_mods_stay = 이 프로필 삭제(모드는 남음)
-sort_by = 정렬
-name = 이름
-author = 제작자
-newest = 최신순
-show = 표시
-all = 전체
-all_on = 모두 켜기
-all_off = 모두 끄기
-reading_the_mods = 모드를 읽고 있습니다.
-no_mods_yet_find_some_under = 아직 모드가 없습니다. Mods hub나 Trovesaurus에서 찾거나 모드 파일을 여기에 끌어다 놓으세요.
-changes_the_same_files_as = {clashes}와(과) 같은 파일을 바꿉니다.
-by = 제작자: {author}
-working = 처리 중
-update = 업데이트
-accounts = 계정
-turn_off = 끄기
-turn_on = 켜기
-from_steam = Steam에서 받음
-unlock = 잠금 해제
-let_this_mod_be_updated_again = 이 모드를 다시 업데이트할 수 있게 함
-lock = 잠금
-keep_this_version_the_mod_is = 이 버전을 유지하고 업데이트하지 않음
-remove = 제거
-off = 꺼짐
-locked = 잠김
-looking = 찾고 있습니다.
-nothing_matches_that = 일치하는 것이 없습니다.
-page_of = {pages}쪽 중 {page}쪽
-previous = 이전
-next = 다음
-installing = 설치 중
-install = 설치
-details = 자세히
-which_one = 어떤 것으로 할까요?
-mods = 모드
+[explorer]
+game_files = 게임 파일
+could_not_be_read = 게임 파일을 읽을 수 없습니다: {why}
+install_the_game_first = 먼저 게임을 설치하면 여기에서 파일을 볼 수 있습니다.
+nothing_found = 찾은 파일이 없습니다.
+reading = 게임 파일을 읽는 중입니다.
+read_again = 다시 읽기
+search = 파일 검색
+found = 파일 {count}개 찾음
+select_found = 찾은 파일 선택
+select_all = 모두 선택
+collapse = 접기
+files = 파일 {count}개
+extracting = 추출 중: {total} 중 {done}.
+stop = 중지
+selected = 파일 {count}개 선택됨, {size}
+open_the_folder = 폴더 열기
+clear = 선택 해제
+extract = 폴더에 추출
+extracted = 파일 {count}개를 추출했습니다.
+kept = 내용이 다른 파일 {count}개가 이미 있어 그대로 두었습니다.
+stopped = 중지했습니다.
+pick_a_folder_outside = 게임 폴더 밖의 폴더를 고르세요.
+is_broken = {file} 파일이 손상되었습니다. 설정에서 게임 파일을 검사하세요.
+
+[tabs]
 screenshots = 스크린샷
 play = 플레이
 launcher_is_out = 런처 {version}이(가) 나왔습니다.
 update_it_now = 지금 업데이트
 server = 서버
-by_downloads = 제작자: {author}, 다운로드 {count}회
-pack_of = 모드 {count}개
-updates = 업데이트 {count}개
 
 [apart]
 the_accounts_own_mods_could_not = 계정 전용 모드를 준비하지 못했습니다: {error}.
 the_game_could_not_be_set = 모드 없는 게임을 준비하지 못했습니다: {error}.
-
-[assign]
-cannot_be_read = {title}을(를) 읽을 수 없습니다: {why}.
-it_has_no_mods_inside = 안에 모드가 없습니다
-inside_is_not_a_mod = 안에 있는 "{inner}"은(는) 모드가 아닙니다
-that_is_not_a_mod_file = 모드 파일이 아닙니다.
-was_not_added = {name}을(를) 추가하지 못했습니다: {why}.
-who_plays_with = 누가 {title}을(를) 사용하나요?
-shared_mods = 공용 모드
-through_the_shared_mods = {account}, 공용 모드로 사용
-which_gets_mods_of_its_own = {account}, 전용 모드를 받음: 공용 모드의 사본과 이 모드
-which_plays_with_the_shared_mods = {account}, 지금은 공용 모드로 플레이
-working = 처리 중
-add = 추가
-save = 저장
-tick_at_least_one_or_go = 하나 이상 선택하거나, 뒤로 가서 모드를 제거하세요.
-back = 뒤로
-who_plays_with_files = 이 파일 {count}개의 모드를 누가 사용하나요?
-who_plays_with_mods = 이 모드 {count}개를 누가 사용하나요?
 
 [discord]
 playing_on = {server}에서 플레이 중
@@ -438,6 +362,7 @@ windows_could_not_forget_the_sign = Windows가 로그인 정보를 지우지 못
 
 [look]
 gb = {size}GB
+kb = {size}KB
 mb = {size}MB
 point = .
 
@@ -468,13 +393,6 @@ the_server_could_not_sign_you = 서버가 로그인을 처리하지 못했습니
 is_missing_in = {folder}에 {exe}이(가) 없습니다.
 the_game_could_not_be_started = 게임을 시작하지 못했습니다: {error}.
 
-[profiles]
-the_profiles_cannot_be_read = 프로필을 읽을 수 없습니다: {error}.
-the_profiles_in_cannot_be_read = {file}의 프로필을 읽을 수 없습니다: {error}.
-the_profiles_cannot_be_saved = 프로필을 저장할 수 없습니다: {error}.
-a_profiles_name_has_1_to = 프로필 이름은 1자에서 {longest}자입니다.
-there_can_be_profiles_delete_one = 프로필은 {most}개까지 만들 수 있습니다. 먼저 하나를 삭제하세요.
-
 [rules]
 it_has_too_much_inside = 안에 내용이 너무 많습니다
 it_has_mods_too_deep_inside = 모드가 너무 깊이 들어 있습니다
@@ -486,7 +404,7 @@ the_mods_could_not_be_checked = 모드를 확인하지 못했습니다: {error}.
 could_not_be_turned_off = {name} 모드는 이 서버에서 허용되지 않는데 끄지 못했습니다: {error}. 먼저 게임을 닫으세요.
 does_not_allow_so_it_is = {server}에서 {name} 모드를 허용하지 않아{why} 껐습니다. 플레이를 다시 누르세요.
 and_more = 외 {count}개
-does_not_allow_so_they_are = {server}에서 {names} 모드를 허용하지 않아 껐습니다. 이유는 모드 탭에 있습니다. 플레이를 다시 누르세요.
+does_not_allow_so_they_are = {server}에서 {names} 모드를 허용하지 않아 껐습니다. 플레이를 다시 누르세요.
 
 [server]
 the_server_sent_details_that_this = 서버가 보낸 정보를 이 런처에서 사용할 수 없습니다.
@@ -500,48 +418,6 @@ the_server_cannot_be_reached = 서버에 연결할 수 없습니다: {other}.
 the_settings_could_not_be_saved = 설정을 저장하지 못했습니다: {error}.
 that_folder_belongs_to_glyph_or = 그 폴더는 Glyph나 Steam의 것입니다. 원래 게임이 그대로 남도록 다른 폴더를 선택하세요.
 the_launcher_did_not_put_the = 그 폴더의 게임은 런처가 넣은 것이 아니므로 아무것도 바꾸지 않습니다. 빈 폴더를 선택하세요.
-
-[share]
-that_is_not_a_mod_code = 모드 코드가 아닙니다.
-the_code_is_not_whole_copy = 코드가 잘려 있습니다. 전체를 복사하세요.
-the_code_names_something_that_is = 코드에 모드가 아닌 것이 들어 있습니다.
-a_code_has_1_to_mods = 코드에는 모드가 1개에서 {most}개까지 들어갑니다.
-the_mods_hub_cannot_be_reached = Mods hub에 연결할 수 없습니다: {error}.
-the_mods_hubs_answer_cannot_be = Mods hub의 응답을 읽을 수 없습니다.
-the_mods_hub_answered_with_an = Mods hub가 오류로 응답했습니다: {status}.
-cannot_be_read = {name}을(를) 읽을 수 없습니다: {error}.
-a_code_holds_mods_turn_some = 코드에는 모드가 {most}개까지 들어갑니다. 먼저 몇 개를 끄세요.
-the_mods_hub_answered = Mods hub가 오류로 응답했습니다: {status}
-it_did_not_arrive_as_the = Mods hub에 있는 것과 다르게 도착했습니다
-another_mod_in_the_game_has = 게임의 다른 모드가 파일 이름 {name}을(를) 쓰고 있습니다
-it_is_not_a_mod = 모드가 아닙니다: {error}
-its_name_does_not_fit_a = 이름을 파일 이름으로 쓸 수 없습니다: {name}
-was_not_added = {title}을(를) 추가하지 못했습니다: {why}.
-is_not_allowed_on_this_server = {name} 모드는 이 서버에서 허용되지 않습니다.
-getting_the_mods_of_the_code = 코드의 모드를 받고 있습니다.
-share_your_mods = 내 모드 공유
-asks_the_mods_hub_which_of = 켜져 있는 모드 중 Mods hub에 있는 것을 문의해 코드로 만듭니다.
-copied = 복사됨
-copy_the_code = 코드 복사
-the_mods_hub_has_none_of = Mods hub에 하나도 없습니다.
-not_shared_as_they_are_not = Mods hub에 없어서 공유되지 않음: {not}.
-asking_the_mods_hub = Mods hub에 문의하는 중
-make_a_code = 코드 만들기
-paste_a_code_here = 여기에 코드를 붙여 넣으세요
-use_a_code = 코드 사용
-shows_its_mods_first_nothing_is = 먼저 모드를 보여 주며, 허락하기 전에는 아무것도 추가하지 않습니다.
-show_its_mods = 모드 보기
-back = 뒤로
-in_the_game = 게임에 있음
-instead_of_yours = {size}, 내 버전 대신
-yours_is_locked_and_stays = 내 모드가 잠겨 있어 그대로 둠
-not_on_the_mods_hub_any = Mods hub에 더 이상 없음
-turn_them_on = 켜기
-turn_my_other_mods_off = 내 다른 모드 끄기
-added = 모드 {count}개를 추가했고, 코드의 모드 중 가능한 것은 모두 켰습니다.
-a_code_for = 모드 {count}개의 코드:
-get = 모드 {count}개 받기, {size}
-the_mods_of_this_code = 이 코드의 모드 {count}개
 
 [shots]
 could_not_be_read = {folder}을(를) 읽지 못했습니다: {error}.
@@ -573,6 +449,7 @@ the_game_in_could_not_be = {folder}의 게임을 제거하지 못했습니다: {
 what_the_launcher_did_not_put = {folder}에서 런처가 넣지 않은 것은 그대로 남아 있습니다.
 could_not_be_removed = {path}을(를) 제거하지 못했습니다: {error}.
 windows_list_of_apps_could_not = Windows의 앱 목록을 바꾸지 못했습니다: {error}.
+links_could_not_be_removed = 런처가 libretrv: 링크 열기를 그만두지 못했습니다: {error}.
 
 [update]
 the_update_is_not_signed_by = 이 업데이트에는 런처 제작자의 서명이 없습니다.
@@ -594,21 +471,6 @@ sunfest = Sunfest
 shadowseve = Shadow's Eve
 turkeytopia = Turkeytopia
 snowfest = Snowfest
-
-[link]
-a_web_page_asks = 웹페이지에서 모드를 주려고 합니다
-get_the_pack = Mods hub의 모드팩 {name}을(를) 가리킵니다.
-get_the_mods = Mods hub의 모드 {count}개를 가리킵니다: {names}.
-nothing_is_added_until = 허락하면 런처가 Mods hub에 문의하고, 무엇이든 추가하기 전에 먼저 보여 줍니다.
-yes = 예, 보여 주세요
-no = 아니요
-the_link_cannot_be_used = 열린 링크는 이 런처용이 아닙니다.
-install_the_game_first = 먼저 게임을 설치한 다음 링크를 다시 여세요.
-pack = 모드팩 {name}
-get_it = 받기
-the_pack_is_gone = Mods hub의 이 모드팩에는 모드가 없습니다.
-links_do_not_open = Windows가 libretrv: 링크를 런처로 열지 못합니다: {error}.
-links_could_not_be_removed = 런처가 libretrv: 링크 열기를 그만두지 못했습니다: {error}.
 
 [home]
 home = 홈

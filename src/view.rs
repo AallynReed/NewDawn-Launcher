@@ -14,12 +14,11 @@ use crate::app::{Files, Launcher, Message, Move, Place};
 use crate::files;
 use crate::keys::{self, reach};
 use crate::look::{self, strong, words};
-use crate::mods_view;
 use crate::scene::scene;
 use crate::seasons::{self, Pick};
 use crate::settings::{Shade, TextSize};
 use crate::texts;
-use crate::{VERSION, account_view, bug, home, link as asked_link, network, servers, shots};
+use crate::{VERSION, account_view, bug, explorer, home, network, servers, shots, tabs};
 
 pub type Part<'a> = Element<'a, Message>;
 
@@ -27,12 +26,8 @@ pub type Part<'a> = Element<'a, Message>;
 const BELOW: f32 = 276.0;
 
 pub fn view(app: &Launcher) -> Part<'_> {
-    match &app.link {
-        Some(asked) => stack![page(app), asked_link::view(asked, app.mods.doing.is_empty())].into(),
-        None if app.network.step.is_some() => {
-            let step = app.network.step.unwrap_or(network::Step::SignIn);
-            stack![page(app), network::view(app, step)].into()
-        }
+    match app.network.step {
+        Some(step) => stack![page(app), network::view(app, step)].into(),
         None if app.bug.open => stack![page(app), bug::view(&app.bug)].into(),
         None => page(app),
     }
@@ -41,23 +36,23 @@ pub fn view(app: &Launcher) -> Part<'_> {
 fn page(app: &Launcher) -> Part<'_> {
     if app.servers.open {
         let page = container(servers::view(app)).height(Length::Fill).width(Length::Fill);
-        return column![mods_view::tabs(app), page].into();
+        return column![tabs::tabs(app), page].into();
     }
     if app.at_home() {
         let page = container(home::view(app)).height(Length::Fill).width(Length::Fill);
-        return column![mods_view::tabs(app), page].into();
+        return column![tabs::tabs(app), page].into();
     }
     if app.shots.open {
-        let page = column![mods_view::tabs(app), shots::view(app)];
+        let page = column![tabs::tabs(app), shots::view(app)];
         return container(page).width(Length::Fill).height(Length::Fill).into();
     }
     if app.account.open {
         let page = container(account_view::view(app)).height(Length::Fill).width(Length::Fill);
-        return column![mods_view::tabs(app), page].into();
+        return column![tabs::tabs(app), page].into();
     }
-    if app.mods_open {
-        let mods = container(mods_view::view(app)).height(Length::Fill).width(Length::Fill);
-        return column![mods_view::tabs(app), mods].into();
+    if app.explorer.open {
+        let page = container(explorer::view(app)).height(Length::Fill).width(Length::Fill);
+        return column![tabs::tabs(app), page].into();
     }
     let below = if app.server.is_none() {
         address(app)
@@ -77,11 +72,11 @@ fn page(app: &Launcher) -> Part<'_> {
     let below = container(below).padding([22, 28]).width(Length::Fill).height(BELOW);
     let below = below.style(look::filled(look::GROUND));
     // The software renderer draws a covering picture past its place, so the rest lies over it.
-    let under = column![space().height(mods_view::high(app)), banner(app)]
+    let under = column![space().height(tabs::high(app)), banner(app)]
         .push(strip())
         .push(space().height(BELOW));
     let badge = container(powered()).padding([10, 28]).align_right(Length::Fill);
-    let over = column![mods_view::tabs(app), space::vertical(), badge].push(strip()).push(below);
+    let over = column![tabs::tabs(app), space::vertical(), badge].push(strip()).push(below);
     let page = stack![under, over];
     if app.settings_open { stack![page, settings(app)].into() } else { page.into() }
 }
