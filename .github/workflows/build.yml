@@ -30,3 +30,27 @@ jobs:
 
       - name: Test
         run: cargo test --locked
+
+  linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal --component clippy --no-self-update
+
+      - name: Lint
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      # The tests keep sign-ins, for which the runner has no password store of its own.
+      - name: Test
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes dbus gnome-keyring
+          dbus-run-session -- bash -ec '
+            echo -n test | gnome-keyring-daemon --unlock --components=secrets > /dev/null
+            cargo test --locked
+          '

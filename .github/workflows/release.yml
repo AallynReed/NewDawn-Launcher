@@ -14,8 +14,38 @@ jobs:
   test:
     uses: ./.github/workflows/build.yml
 
-  release:
+  # An old system, since the program runs on its version of glibc and newer ones.
+  linux:
     needs: test
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal --no-self-update
+
+      - name: Build
+        env:
+          LIBRETRV_SERVER: ${{ vars.LIBRETRV_SERVER }}
+          LIBRETRV_NETWORK: ${{ vars.LIBRETRV_NETWORK }}
+          RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=.
+        run: |
+          cargo build --release --locked
+          mkdir out
+          cp target/release/LibreTRV-Launcher out/NewDawn-Launcher
+          tar --create --gzip --file NewDawn-Launcher-linux-x86_64.tar.gz --directory out NewDawn-Launcher
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: NewDawn-Launcher-linux-x86_64.tar.gz
+          if-no-files-found: error
+
+  release:
+    needs: [test, linux]
     runs-on: windows-latest
     timeout-minutes: 40
     permissions:
@@ -44,6 +74,11 @@ jobs:
           RUSTFLAGS: -C target-feature=+crt-static --remap-path-prefix=${{ github.workspace }}=.
         run: cargo build --release --locked
 
+      - uses: actions/download-artifact@v7
+        with:
+          name: linux
+          path: linux
+
       # A version that ends in a letter (2026.12.01a) is a prerelease.
       - name: Publish
         env:
@@ -51,9 +86,12 @@ jobs:
         run: |
           New-Item -ItemType Directory out | Out-Null
           Copy-Item target/release/LibreTRV-Launcher.exe out/NewDawn-Launcher.exe
-          $hash = (Get-FileHash out/NewDawn-Launcher.exe -Algorithm SHA256).Hash.ToLower()
-          Set-Content -Path out/SHA256SUMS -Value "$hash  NewDawn-Launcher.exe`n" -NoNewline
+          Copy-Item linux/NewDawn-Launcher-linux-x86_64.tar.gz out/
+          $sums = Get-ChildItem out | Sort-Object Name | ForEach-Object {
+            "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLower())  $($_.Name)`n"
+          }
+          Set-Content -Path out/SHA256SUMS -Value (-join $sums) -NoNewline
           $kind = @()
           if ($env:TAG -match '[a-z]$') { $kind = @('--prerelease') }
-          gh release create $env:TAG out/NewDawn-Launcher.exe out/SHA256SUMS --title "New Dawn Launcher $env:TAG" --notes-file .github/release-notes.md --verify-tag @kind
+          gh release create $env:TAG (Get-ChildItem out).FullName --title "New Dawn Launcher $env:TAG" --notes-file .github/release-notes.md --verify-tag @kind
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
