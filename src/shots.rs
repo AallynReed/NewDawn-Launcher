@@ -1,4 +1,4 @@
-//! The screenshots that the game saves, as `Documents\Trove\2026-08-18 222744.png`.
+//! The screenshots that the game saves, as `Documents\New Dawn\2026-08-18 222744.png`.
 
 use std::ffi::OsStr;
 use std::fs;
@@ -40,7 +40,7 @@ enum Small {
 #[derive(Default)]
 pub struct Shots {
     pub open: bool,
-    folder: Option<PathBuf>,
+    folders: Vec<PathBuf>,
     all: Vec<Shot>,
     shown: usize,
     said: Option<String>,
@@ -64,9 +64,11 @@ fn send(message: Message) -> app::Message {
     app::Message::Shots(message)
 }
 
-/// Where the game saves them: the user's documents, wherever Windows has them.
-fn folder() -> Option<PathBuf> {
-    Some(dirs::document_dir()?.join("Trove"))
+/// Where the game saves them, and where it did before 2026.12.25: in the user's documents,
+/// wherever Windows has them.
+fn folders() -> Vec<PathBuf> {
+    let documents = dirs::document_dir();
+    documents.iter().flat_map(|at| ["New Dawn", "Trove"].map(|name| at.join(name))).collect()
 }
 
 /// The day and time in the name of a screenshot; none for any other file.
@@ -78,6 +80,16 @@ fn taken(name: &str) -> Option<String> {
             _ => byte == *like,
         });
     fits.then(|| format!("{} {}:{}", &stem[..10], &stem[11..13], &stem[13..15]))
+}
+
+/// The screenshots in all `folders`, the last one first.
+fn list_all(folders: &[PathBuf]) -> Result<Vec<Shot>, String> {
+    let mut all = Vec::new();
+    for folder in folders {
+        all.extend(list(folder)?);
+    }
+    all.sort_by(|a, b| b.path.file_name().cmp(&a.path.file_name()));
+    Ok(all)
 }
 
 /// The screenshots in `folder`, the last one first.
@@ -146,14 +158,15 @@ impl Shots {
         self.open = true;
         self.said = None;
         self.trouble = None;
-        if self.folder.is_none() {
-            self.folder = folder();
+        if self.folders.is_empty() {
+            self.folders = folders();
         }
-        let Some(folder) = self.folder.clone() else {
+        if self.folders.is_empty() {
             self.trouble = Some(t!("shots.windows_does_not_say_where_your").into());
             return Task::none();
-        };
-        work(move || send(Message::Listed(list(&folder))))
+        }
+        let folders = self.folders.clone();
+        work(move || send(Message::Listed(list_all(&folders))))
     }
 
     /// Asks for the small pictures that are shown next.
@@ -285,7 +298,7 @@ fn card(shot: &Shot) -> Part<'_> {
 impl Shots {
     /// Does at once what the window does in the background.
     pub fn load(&mut self) {
-        let _ = self.update(Message::Listed(list(self.folder.as_ref().unwrap())));
+        let _ = self.update(Message::Listed(list_all(&self.folders)));
         let paths: Vec<PathBuf> = self.all.iter().map(|shot| shot.path.clone()).collect();
         let _ = self.update(Message::Small(small(&paths)));
     }
@@ -309,7 +322,7 @@ pub mod tests {
     }
 
     pub fn at(folder: &Path) -> Shots {
-        Shots { folder: Some(folder.to_owned()), ..Shots::default() }
+        Shots { folders: vec![folder.to_owned()], ..Shots::default() }
     }
 
     #[test]
@@ -326,6 +339,23 @@ pub mod tests {
         let days: Vec<String> =
             list(folder.path()).unwrap().iter().map(|shot| shot.taken[8..10].to_owned()).collect();
         assert_eq!(days, ["30", "03", "02", "01"]);
+    }
+
+    #[test]
+    fn those_of_both_folders_are_listed_by_day() {
+        let documents = tempfile::tempdir().unwrap();
+        let [new, old] = ["New Dawn", "Trove"].map(|name| documents.path().join(name));
+        fs::create_dir(&old).unwrap();
+        fs::write(old.join("2026-12-02 101010.png"), "x").unwrap();
+        let both = [new.clone(), old.clone()];
+        assert_eq!(list_all(&both).unwrap().len(), 1);
+        fs::create_dir(&new).unwrap();
+        for day in ["01", "03"] {
+            fs::write(new.join(format!("2026-12-{day} 101010.png")), "x").unwrap();
+        }
+        let days: Vec<String> =
+            list_all(&both).unwrap().iter().map(|shot| shot.taken[8..10].to_owned()).collect();
+        assert_eq!(days, ["03", "02", "01"]);
     }
 
     #[test]
