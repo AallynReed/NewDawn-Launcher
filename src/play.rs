@@ -631,7 +631,11 @@ mod tests {
             name: "a".into(),
             process: Process::Own(sleeps("20").unwrap()),
             ticket: Some(ticket.clone()),
-            dumps: Some((dir.path().to_owned(), std::time::SystemTime::now())),
+            // The clock for files is a little behind.
+            dumps: Some((
+                dir.path().to_owned(),
+                std::time::SystemTime::now() - Duration::from_secs(1),
+            )),
             since: Instant::now().checked_sub(TICKET_STAYS * 2).unwrap(),
             crashed: false,
         };
