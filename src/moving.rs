@@ -14,7 +14,7 @@ const HALF: &str = "moving";
 
 /// Whether the launcher put a game in `folder`.
 pub fn has_game(folder: &Path) -> bool {
-    folder.join(crate::play::EXE).is_file() && !files::is_foreign(folder) && !is_half(folder)
+    crate::play::has_game(folder) && !files::is_foreign(folder) && !is_half(folder)
 }
 
 fn is_half(folder: &Path) -> bool {

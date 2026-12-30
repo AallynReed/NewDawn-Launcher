@@ -566,7 +566,7 @@ impl Launcher {
     /// The game folder that the account `name` plays from.
     fn folder_of(&self, name: &str) -> Result<PathBuf, String> {
         let game = self.folder();
-        if self.has_own_mods(name) && game.join(play::EXE).is_file() {
+        if self.has_own_mods(name) && play::has_game(&game) {
             return apart::prepare(&game, name);
         }
         Ok(game)
@@ -758,7 +758,7 @@ impl Launcher {
         let folder = self.folder();
         let every = every || !files::is_sure(&folder);
         let Some(base) = info.files.clone() else {
-            if folder.join(play::EXE).is_file() {
+            if play::has_game(&folder) {
                 self.files = Files::Ready;
                 return Task::none();
             }

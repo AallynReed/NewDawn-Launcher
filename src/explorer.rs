@@ -248,7 +248,7 @@ impl Explorer {
         if self.game != game {
             *self = Self { open: true, game, working: self.working.take(), ..Self::default() };
         }
-        if self.tree.is_some() || self.reading || !self.game.join(play::EXE).is_file() {
+        if self.tree.is_some() || self.reading || !play::has_game(&self.game) {
             return Task::none();
         }
         self.read()
@@ -486,7 +486,7 @@ fn extract(tree: &Tree, picked: &[usize], to: &Path, progress: &Progress) -> Res
 pub fn view(app: &Launcher) -> Part<'_> {
     let explorer = &app.explorer;
     let middle = |said| center(words(said, 16.0, look::INK_2)).into();
-    if !app.folder().join(play::EXE).is_file() {
+    if !play::has_game(&app.folder()) {
         return middle(t!("explorer.install_the_game_first"));
     }
     let trouble = explorer.trouble.as_ref().map(|why| words(why.as_str(), 14.0, look::BAD));
