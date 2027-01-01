@@ -96,7 +96,6 @@ damaged_files_were_replaced = 破損したファイル {count} 個を置き換�
 files_to_download = ダウンロードするファイルは {count} 個、{size} です。
 language = 言語
 make_the_account_on_the_website = 開いたウェブサイトでアカウントを作成し、そのログイン名とパスワードをここに入力してください。
-powered_by_libretrv = LibreTRV で動いています
 the_open_source_server = New Dawn の土台になっている、無料のオープンソースサーバーです。
 source_code = ソースコード
 as_the_system = システムに合わせる
@@ -465,7 +464,7 @@ remove_the_launcher_in_windows_settings = Windows の設定の「アプリ」、
 the_launcher_is_open_close_it = ランチャーが開いています。閉じてから削除してください。
 the_game_is_running_close_it = ゲームが動いています。閉じてからランチャーを削除してください。
 is_still_there_you_can_delete = {path} がまだ残っています：{error}。手動で削除できます。
-remove_libretrv_launcher_and_its_saved = New Dawn Launcher と保存したサインイン情報を、この PC から削除しますか？
+remove_the_launcher_and_its_saved = New Dawn Launcher と保存したサインイン情報を、この PC から削除しますか？
 should_this_go_too_it_cannot = 次のものも削除しますか？元に戻すことはできません。
 yes_removes_both_no_keeps_the = 「はい」は両方を削除し、「いいえ」はゲームを残し、「キャンセル」は何も削除しません。
 the_game_and_its_mods_with = ゲームとその MOD、{folder} にあるすべてのもの。
@@ -474,7 +473,7 @@ the_game_in_could_not_be = {folder} のゲームを削除できませんでし�
 what_the_launcher_did_not_put = {folder} にある、ランチャーが入れたものではないファイルは残っています。
 could_not_be_removed = {path} を削除できませんでした：{error}。
 windows_list_of_apps_could_not = Windows のアプリの一覧を変更できませんでした：{error}。
-links_could_not_be_removed = libretrv: リンクの設定を解除できませんでした：{error}。
+links_could_not_be_removed = リンクの設定を解除できませんでした：{error}。
 you_can_delete_the_program = ランチャーを削除しました。プログラム本体も削除できます：{path}。
 
 [update]

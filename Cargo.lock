@@ -2136,7 +2136,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "libretrv-launcher"
+name = "newdawn-launcher"
 version = "2027.1.1-beta"
 dependencies = [
  "btt-core",

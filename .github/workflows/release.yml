@@ -36,7 +36,7 @@ jobs:
         run: |
           cargo build --release --locked
           mkdir out
-          cp target/release/LibreTRV-Launcher out/NewDawn-Launcher
+          cp target/release/NewDawn-Launcher out/NewDawn-Launcher
           tar --create --gzip --file NewDawn-Launcher-linux-x86_64.tar.gz --directory out NewDawn-Launcher
 
       - uses: actions/upload-artifact@v7
@@ -86,7 +86,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           New-Item -ItemType Directory out | Out-Null
-          Copy-Item target/release/LibreTRV-Launcher.exe out/NewDawn-Launcher.exe
+          Copy-Item target/release/NewDawn-Launcher.exe out/NewDawn-Launcher.exe
           Copy-Item linux/NewDawn-Launcher-linux-x86_64.tar.gz out/
           $sums = Get-ChildItem out | Sort-Object Name | ForEach-Object {
             "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLower())  $($_.Name)`n"

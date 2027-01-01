@@ -8,6 +8,6 @@ fn main() {
     resources.set_icon("assets/icon.ico");
     resources.set("ProductName", "New Dawn Launcher");
     resources.set("FileDescription", "New Dawn Launcher");
-    resources.set("OriginalFilename", "LibreTRV-Launcher.exe");
+    resources.set("OriginalFilename", "NewDawn-Launcher.exe");
     resources.compile().expect("the Windows resources compile");
 }

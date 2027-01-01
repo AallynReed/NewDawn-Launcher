@@ -96,7 +96,6 @@ damaged_files_were_replaced = 손상된 파일 {count}개를 교체했습니다.
 files_to_download = 다운로드할 파일 {count}개, {size}.
 language = 언어
 make_the_account_on_the_website = 열린 웹사이트에서 계정을 만든 다음, 그 로그인 이름과 비밀번호를 여기에 입력하세요.
-powered_by_libretrv = LibreTRV로 작동합니다
 the_open_source_server = New Dawn의 기반이 되는 무료 오픈 소스 서버입니다.
 source_code = 소스 코드
 as_the_system = 시스템 설정대로
@@ -465,7 +464,7 @@ remove_the_launcher_in_windows_settings = Windows 설정의 앱, 설치된 앱�
 the_launcher_is_open_close_it = 런처가 열려 있습니다. 닫은 다음 제거하세요.
 the_game_is_running_close_it = 게임이 실행 중입니다. 게임을 닫은 다음 런처를 제거하세요.
 is_still_there_you_can_delete = {path}이(가) 아직 남아 있습니다: {error}. 직접 삭제해도 됩니다.
-remove_libretrv_launcher_and_its_saved = 이 PC에서 New Dawn Launcher와 저장된 로그인 정보를 제거할까요?
+remove_the_launcher_and_its_saved = 이 PC에서 New Dawn Launcher와 저장된 로그인 정보를 제거할까요?
 should_this_go_too_it_cannot = 다음도 함께 제거할까요? 되돌릴 수 없습니다.
 yes_removes_both_no_keeps_the = "예"는 둘 다 제거하고, "아니요"는 게임을 남기며, "취소"는 아무것도 제거하지 않습니다.
 the_game_and_its_mods_with = 게임과 모드, 그리고 {folder}에 있는 모든 것.
@@ -474,7 +473,7 @@ the_game_in_could_not_be = {folder}의 게임을 제거하지 못했습니다: {
 what_the_launcher_did_not_put = {folder}에서 런처가 넣지 않은 것은 그대로 남아 있습니다.
 could_not_be_removed = {path}을(를) 제거하지 못했습니다: {error}.
 windows_list_of_apps_could_not = Windows의 앱 목록을 바꾸지 못했습니다: {error}.
-links_could_not_be_removed = 런처가 libretrv: 링크 열기를 그만두지 못했습니다: {error}.
+links_could_not_be_removed = 런처가 링크 열기를 그만두지 못했습니다: {error}.
 you_can_delete_the_program = 런처를 제거했습니다. 이제 프로그램 파일도 삭제할 수 있습니다: {path}.
 
 [update]

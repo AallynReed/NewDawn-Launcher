@@ -96,7 +96,6 @@ damaged_files_were_replaced = {count} ficheiro danificado foi substituído. Já 
 files_to_download = {count} ficheiro para transferir, {size}.|{count} ficheiros para transferir, {size}.
 language = Idioma
 make_the_account_on_the_website = Crie a sua conta no site que se abriu e depois escreva aqui o nome de utilizador e a palavra-passe.
-powered_by_libretrv = Com tecnologia LibreTRV
 the_open_source_server = O servidor livre e de código aberto em que o New Dawn assenta.
 source_code = Código-fonte
 as_the_system = Como o sistema
@@ -465,7 +464,7 @@ remove_the_launcher_in_windows_settings = Remova o launcher nas Definições do 
 the_launcher_is_open_close_it = O launcher está aberto. Feche-o e depois remova-o.
 the_game_is_running_close_it = O jogo está a correr. Feche-o e depois remova o launcher.
 is_still_there_you_can_delete = {path} ainda lá está: {error}. Pode eliminá-lo.
-remove_libretrv_launcher_and_its_saved = Remover deste PC o New Dawn Launcher e os inícios de sessão guardados?
+remove_the_launcher_and_its_saved = Remover deste PC o New Dawn Launcher e os inícios de sessão guardados?
 should_this_go_too_it_cannot = Remover também isto? Não se pode anular.
 yes_removes_both_no_keeps_the = Sim remove ambos, Não mantém o jogo e Cancelar não remove nada.
 the_game_and_its_mods_with = O jogo e os seus mods, com tudo o que está em {folder}.
@@ -474,7 +473,7 @@ the_game_in_could_not_be = Não foi possível remover o jogo em {folder}: {error
 what_the_launcher_did_not_put = O que o launcher não pôs em {folder} ainda lá está.
 could_not_be_removed = Não foi possível remover {path}: {error}.
 windows_list_of_apps_could_not = Não foi possível alterar a lista de aplicações do Windows: {error}.
-links_could_not_be_removed = O launcher não conseguiu deixar de abrir os links libretrv: {error}.
+links_could_not_be_removed = O launcher não conseguiu deixar de abrir os links: {error}.
 you_can_delete_the_program = O launcher foi removido. Agora também pode eliminar o programa: {path}.
 
 [update]

@@ -318,12 +318,12 @@ try {
 
     #[cfg(windows)]
     fn place(name: &str) -> String {
-        format!(r"\\.\pipe\libretrv-test-{name}{}-", std::process::id())
+        format!(r"\\.\pipe\newdawn-test-{name}{}-", std::process::id())
     }
 
     #[cfg(not(windows))]
     fn place(name: &str) -> String {
-        let name = format!("libretrv-test-{name}{}-", std::process::id());
+        let name = format!("newdawn-test-{name}{}-", std::process::id());
         std::env::temp_dir().join(name).display().to_string()
     }
 

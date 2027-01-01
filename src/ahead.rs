@@ -1,5 +1,5 @@
 //! The next build, downloaded before the server moves to it. What is new in it waits in the game's
-//! `.libretrv/next` by its SHA-256; the game's own files stay as they are until the update takes it.
+//! `.newdawn/next` by its SHA-256; the game's own files stay as they are until the update takes it.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use ureq::Agent;
 
-use crate::files::{self, FileEntry, OWN, PACKED, Progress, STOPPED};
+use crate::files::{self, FileEntry, PACKED, Progress, STOPPED, own_in};
 
 pub const NEXT: &str = "next";
 
@@ -118,7 +118,7 @@ pub fn alone(lock: &Mutex<()>) -> Option<MutexGuard<'_, ()>> {
 }
 
 fn next(folder: &Path) -> PathBuf {
-    folder.join(OWN).join(NEXT)
+    own_in(folder).join(NEXT)
 }
 
 /// Whether the whole of `file` is there, by its size; its SHA-256 is checked when it is taken.
@@ -169,7 +169,7 @@ pub fn left(folder: &Path, files: &[&FileEntry]) -> u64 {
 
 /// Moves what is there of `files` to `parts`, where the update looks for it and checks it.
 pub fn take(folder: &Path, files: &[&FileEntry]) {
-    let (next, parts) = (next(folder), folder.join(OWN).join("parts"));
+    let (next, parts) = (next(folder), own_in(folder).join("parts"));
     if !next.is_dir() || fs::create_dir_all(&parts).is_err() {
         return;
     }

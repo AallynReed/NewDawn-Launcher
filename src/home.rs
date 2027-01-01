@@ -14,7 +14,7 @@ use crate::keys::reach;
 use crate::look::{self, strong, words};
 use crate::server;
 use crate::tabs::Heading;
-use crate::view::{Part, powered, steady};
+use crate::view::{Part, source, steady};
 
 const ANSWER_MAX: u64 = 1024 * 1024;
 
@@ -280,7 +280,7 @@ pub fn view(app: &Launcher) -> Part<'_> {
     let all = column![top]
         .push(trouble.map(|why| words(why, 14.0, look::BAD)))
         .push(Column::with_children(blocks).spacing(12))
-        .push(powered())
+        .push(source())
         .spacing(12);
     let all =
         scrollable(all.padding(iced::Padding::from(5).right(16))).id(LIST).style(look::scroll);

@@ -10,11 +10,11 @@ use std::path::{Path, PathBuf};
 use ed25519_dalek::{Signature, VerifyingKey};
 use ureq::Agent;
 
-use crate::VERSION;
 use crate::files::{self, Newest};
+use crate::{VERSION, install};
 
 /// The launcher that an update started is given this, and does not look for another.
-const UPDATED: &str = "--updated";
+pub const UPDATED: &str = "--updated";
 
 /// The public key of the updates, as hex; a launcher built without one does not update itself.
 const KEY: Option<&str> = option_env!("LIBRETRV_UPDATE_KEY");
@@ -108,6 +108,10 @@ pub fn start(exe: &Path) -> std::io::Result<()> {
 pub fn sweep() {
     let Ok(exe) = std::env::current_exe() else { return };
     for old in (0..OLD_MAX).map(|n| old_name(&exe, n)) {
+        let _ = fs::remove_file(old);
+    }
+    // What the launcher left behind under its old name.
+    for old in (0..OLD_MAX).map(|n| old_name(&exe.with_file_name(install::BEFORE), n)) {
         let _ = fs::remove_file(old);
     }
 }

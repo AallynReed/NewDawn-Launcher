@@ -21,7 +21,24 @@ const WORKERS: usize = 8;
 const TRIES: u32 = 5;
 
 /// The launcher's own folder inside the game folder.
-pub const OWN: &str = ".libretrv";
+pub const OWN: &str = ".newdawn";
+/// What launchers before 2027.01.02 called it.
+pub const OWN_BEFORE: &str = ".libretrv";
+
+/// The launcher's own folder in the game's `folder`, which takes its new name here.
+pub fn own_in(folder: &Path) -> PathBuf {
+    let [own, before] = [OWN, OWN_BEFORE].map(|name| folder.join(name));
+    if own.exists() || !before.is_dir() || fs::rename(&before, &own).is_ok() || own.exists() {
+        own
+    } else {
+        before
+    }
+}
+
+/// Whether `name` is that of the launcher's own folder in a game's.
+pub fn is_own(name: &str) -> bool {
+    [OWN, OWN_BEFORE].iter().any(|own| name.eq_ignore_ascii_case(own))
+}
 
 /// The files of a build, `builds/<build>.json`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -209,7 +226,7 @@ pub fn launcher(agent: &Agent, base: &str, name: &str) -> Option<Newest> {
 }
 
 fn list_file(folder: &Path) -> PathBuf {
-    folder.join(OWN).join("list.json")
+    own_in(folder).join("list.json")
 }
 
 /// Keeps `list` for a start without the host of the files.
@@ -230,7 +247,7 @@ pub fn kept_list(folder: &Path, build: &str) -> Option<FileList> {
 type Fetched = BTreeMap<String, String>;
 
 fn fetched_file(folder: &Path) -> PathBuf {
-    folder.join(OWN).join("fetched.json")
+    own_in(folder).join("fetched.json")
 }
 
 /// The files of the build that `folder` was checked against last.
@@ -370,7 +387,7 @@ const MADE: &str = "made";
 /// Whether everything in `folder` came there with the launcher's game; none when it held something
 /// else before, or when that is not known.
 pub fn made(folder: &Path) -> Option<Made> {
-    match fs::read_to_string(folder.join(OWN).join(MADE)).ok()?.as_str() {
+    match fs::read_to_string(own_in(folder).join(MADE)).ok()?.as_str() {
         "folder" => Some(Made::Folder),
         "inside" => Some(Made::Inside),
         _ => None,
@@ -378,14 +395,14 @@ pub fn made(folder: &Path) -> Option<Made> {
 }
 
 pub fn write_made(folder: &Path, made: Made) -> io::Result<()> {
-    fs::create_dir_all(folder.join(OWN))?;
+    fs::create_dir_all(own_in(folder))?;
     let word = if made == Made::Folder { "folder" } else { "inside" };
-    fs::write(folder.join(OWN).join(MADE), word)
+    fs::write(own_in(folder).join(MADE), word)
 }
 
 /// Writes down that the launcher made `folder`, for one that an older launcher made.
 pub fn adopt(folder: &Path) {
-    if made(folder).is_none() && folder.join(OWN).exists() && !is_foreign(folder) {
+    if made(folder).is_none() && own_in(folder).exists() && !is_foreign(folder) {
         let _ = write_made(folder, Made::Folder);
     }
 }
@@ -404,7 +421,7 @@ const FOREIGN: &str = "found";
 
 /// Whether `folder` has a game that the launcher did not put there.
 pub fn is_foreign(folder: &Path) -> bool {
-    let own = folder.join(OWN);
+    let own = own_in(folder);
     let game = folder.join(crate::play::EXE).is_file();
     own.join(FOREIGN).exists() || (game && !own.exists())
 }
@@ -440,12 +457,12 @@ pub fn inside(path: &str) -> bool {
             && !part.contains(|c: char| c.is_control() || r#"\:*?"<>|"#.contains(c))
     };
     let first = path.split('/').next().unwrap_or_default();
-    path.len() < 220 && path.split('/').all(part) && !first.eq_ignore_ascii_case(OWN)
+    path.len() < 220 && path.split('/').all(part) && !is_own(first)
 }
 
 /// There while each file of the folder was hashed once and no download broke off since.
 fn sure_file(folder: &Path) -> PathBuf {
-    folder.join(OWN).join("sure")
+    own_in(folder).join("sure")
 }
 
 pub fn is_sure(folder: &Path) -> bool {
@@ -467,12 +484,12 @@ pub fn missing<'a>(
     progress: &Progress,
 ) -> Result<Vec<&'a FileEntry>, String> {
     if is_foreign(folder) {
-        let own = folder.join(OWN);
+        let own = own_in(folder);
         let marked = fs::create_dir_all(&own).and_then(|()| fs::write(own.join(FOREIGN), ""));
         marked.map_err(|error| cannot_write(&own, &error))?;
     }
     let making = would_be_made(folder);
-    let _ = fs::remove_file(folder.join(OWN).join("moving"));
+    let _ = fs::remove_file(own_in(folder).join("moving"));
     let before = if every { Memory::new() } else { remembered(folder) };
     let now = Mutex::new(Memory::new());
     let lacking = Mutex::new(Vec::new());
@@ -518,7 +535,7 @@ pub fn missing<'a>(
 
 /// Refuses to fetch `files` into `folder` when its disk has no room for them.
 pub fn fits(folder: &Path, files: &[&FileEntry]) -> Result<(), String> {
-    let parts = folder.join(OWN).join("parts");
+    let parts = own_in(folder).join("parts");
     let there = |file: &FileEntry| parts.join(&file.sha256).metadata().map_or(0, |at| at.len());
     let need = files.iter().map(|file| file.size.saturating_sub(there(file))).sum::<u64>();
     // The copies that are unpacked at one time.
@@ -561,7 +578,7 @@ pub fn fetch(
     }
     let groups: Vec<Vec<&FileEntry>> = by_hash.into_values().collect();
     progress.done.store(0, Ordering::Relaxed);
-    let parts = folder.join(OWN).join("parts");
+    let parts = own_in(folder).join("parts");
     fs::create_dir_all(&parts).map_err(|error| cannot_write(&parts, &error))?;
     let total = groups.iter().map(|group| left(group[0], &parts.join(&group[0].sha256))).sum();
     progress.total.store(total, Ordering::Relaxed);
@@ -925,7 +942,7 @@ fn seen(path: &Path, sha256: &str) -> Option<Seen> {
 }
 
 fn memory_file(folder: &Path) -> PathBuf {
-    folder.join(OWN).join("files.json")
+    own_in(folder).join("files.json")
 }
 
 fn remembered(folder: &Path) -> Memory {
@@ -935,7 +952,7 @@ fn remembered(folder: &Path) -> Memory {
 
 /// Losing this only costs a longer check at the next start.
 fn remember(folder: &Path, memory: &Memory) {
-    let _ = fs::create_dir_all(folder.join(OWN));
+    let _ = fs::create_dir_all(own_in(folder));
     if let Ok(text) = serde_json::to_vec(memory) {
         let _ = fs::write(memory_file(folder), text);
     }
@@ -983,6 +1000,25 @@ pub mod tests {
 
     fn held(body: &[u8]) -> (String, Vec<u8>) {
         (entry("", body).sha256, body.to_vec())
+    }
+
+    #[test]
+    fn a_game_of_an_older_launcher_stays_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path();
+        fs::write(game.join(crate::play::EXE), "").unwrap();
+        assert!(is_foreign(game));
+        fs::create_dir(game.join(OWN_BEFORE)).unwrap();
+        fs::write(game.join(OWN_BEFORE).join(MADE), "inside").unwrap();
+        #[cfg(windows)]
+        {
+            let held = fs::File::open(game.join(OWN_BEFORE).join(MADE)).unwrap();
+            assert!(!is_foreign(game) && made(game) == Some(Made::Inside));
+            assert!(game.join(OWN_BEFORE).exists(), "something holds it");
+            drop(held);
+        }
+        assert_eq!(made(game), Some(Made::Inside));
+        assert!(!is_foreign(game) && game.join(OWN).exists() && !game.join(OWN_BEFORE).exists());
     }
 
     #[test]
@@ -1097,7 +1133,7 @@ pub mod tests {
         assert_eq!(*lock(&asked), [name]);
         assert_eq!(progress.total.load(Ordering::Relaxed), file.cost());
         assert_eq!(progress.done.load(Ordering::Relaxed), file.cost());
-        assert!(!dir.path().join(OWN).join("parts").exists());
+        assert!(!own_in(dir.path()).join("parts").exists());
         assert!(lock(&progress.whole).is_none());
     }
 
@@ -1139,7 +1175,7 @@ pub mod tests {
         let at = dir.path().join("a");
         fs::write(&at, b"right").unwrap();
         fs::write(dir.path().join("own.cfg"), b"changed").unwrap();
-        fs::create_dir_all(dir.path().join(OWN)).unwrap();
+        fs::create_dir_all(own_in(dir.path())).unwrap();
         let look = |every| {
             let lacking = missing(&list, dir.path(), every, &Progress::default()).unwrap();
             lacking.iter().map(|file| file.path.clone()).collect::<Vec<_>>()
@@ -1242,6 +1278,7 @@ pub mod tests {
             "nul",
             "a/CON.txt",
             "com1",
+            ".newdawn/files.json",
             ".libretrv/files.json",
             ".LibreTRV/x",
             "a:b",
@@ -1316,7 +1353,7 @@ pub mod tests {
         assert_eq!(progress.total.load(Ordering::Relaxed), 200_003);
         assert_eq!(fs::read(dir.path().join("deep/same.txt")).unwrap(), b"one");
         assert!(lacks(false).is_empty() && lacks(true).is_empty());
-        assert!(!dir.path().join(OWN).join("parts").exists());
+        assert!(!own_in(dir.path()).join("parts").exists());
 
         fs::write(dir.path().join("a.txt"), "two").unwrap();
         fs::write(dir.path().join("own.cfg"), "the game's own").unwrap();
@@ -1425,7 +1462,7 @@ pub mod tests {
         assert_eq!(tidy(&new, &game), 0);
 
         let empty = FileList { build: "C".into(), files: Vec::new(), stamp: None };
-        fs::write(game.join(OWN).join(FOREIGN), "").unwrap();
+        fs::write(own_in(&game).join(FOREIGN), "").unwrap();
         assert_eq!(tidy(&empty, &game), 0, "another's game is left alone");
     }
 
@@ -1452,7 +1489,7 @@ pub mod tests {
             "own/x.txt",
         ];
         listed.iter().chain(&goes).chain(&stays).for_each(|path| put(path));
-        fs::create_dir_all(game.join(OWN)).unwrap();
+        fs::create_dir_all(own_in(&game)).unwrap();
         assert_eq!(tidy(&list(&listed), &game), 3);
         assert!(goes.iter().all(|path| !game.join(path).exists()));
         assert!(listed.iter().chain(&stays).all(|path| game.join(path).exists()));
@@ -1481,7 +1518,7 @@ pub mod tests {
     #[test]
     fn the_list_is_kept_for_its_build() {
         let dir = tempfile::tempdir().unwrap();
-        fs::create_dir_all(dir.path().join(OWN)).unwrap();
+        fs::create_dir_all(own_in(dir.path())).unwrap();
         let list = FileList { build: "B".into(), files: vec![entry("x", b"x")], stamp: None };
         assert!(kept_list(dir.path(), "B").is_none());
         keep_list(dir.path(), &list);
@@ -1492,7 +1529,7 @@ pub mod tests {
     #[test]
     fn a_wrong_file_never_reaches_its_place() {
         let dir = tempfile::tempdir().unwrap();
-        let parts = dir.path().join(OWN).join("parts");
+        let parts = own_in(dir.path()).join("parts");
         let (base, _) = serve(vec![b"right".to_vec()], None);
         let file = entry("x", b"right");
         fs::create_dir_all(&parts).unwrap();

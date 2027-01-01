@@ -96,7 +96,6 @@ damaged_files_were_replaced = {count} beschädigte Datei wurde ersetzt. Du kanns
 files_to_download = {count} Datei herunterzuladen, {size}.|{count} Dateien herunterzuladen, {size}.
 language = Sprache
 make_the_account_on_the_website = Erstelle dein Konto auf der Website, die sich geöffnet hat, und gib dann hier Anmeldenamen und Passwort ein.
-powered_by_libretrv = Läuft mit LibreTRV
 the_open_source_server = Der freie, quelloffene Server, auf dem New Dawn aufbaut.
 source_code = Quellcode
 as_the_system = Wie das System
@@ -465,7 +464,7 @@ remove_the_launcher_in_windows_settings = Entferne den Launcher in den Windows-E
 the_launcher_is_open_close_it = Der Launcher ist offen. Schließe ihn, dann entferne ihn.
 the_game_is_running_close_it = Das Spiel läuft. Schließe es, dann entferne den Launcher.
 is_still_there_you_can_delete = {path} ist noch da: {error}. Du kannst es löschen.
-remove_libretrv_launcher_and_its_saved = New Dawn Launcher und seine gespeicherten Anmeldungen von diesem PC entfernen?
+remove_the_launcher_and_its_saved = New Dawn Launcher und seine gespeicherten Anmeldungen von diesem PC entfernen?
 should_this_go_too_it_cannot = Soll das auch weg? Es lässt sich nicht rückgängig machen.
 yes_removes_both_no_keeps_the = Ja entfernt beides, Nein behält das Spiel, und Abbrechen entfernt nichts.
 the_game_and_its_mods_with = Das Spiel und seine Mods, mit allem in {folder}.
@@ -474,7 +473,7 @@ the_game_in_could_not_be = Das Spiel in {folder} konnte nicht entfernt werden: {
 what_the_launcher_did_not_put = Was der Launcher nicht in {folder} gelegt hat, ist noch da.
 could_not_be_removed = {path} konnte nicht entfernt werden: {error}.
 windows_list_of_apps_could_not = Die Liste der Apps von Windows konnte nicht geändert werden: {error}.
-links_could_not_be_removed = Der Launcher konnte das Öffnen von libretrv:-Links nicht beenden: {error}.
+links_could_not_be_removed = Der Launcher konnte das Öffnen von Links nicht beenden: {error}.
 you_can_delete_the_program = Der Launcher ist entfernt. Du kannst jetzt auch sein Programm löschen: {path}.
 
 [update]

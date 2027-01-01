@@ -6,7 +6,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 
-use crate::files::{self, Made, OWN, Progress, STOPPED};
+use crate::files::{self, Made, OWN, OWN_BEFORE, Progress, STOPPED, is_own, own_in};
 use crate::{apart, settings};
 
 /// In the launcher's own folder of a copy that is not whole yet.
@@ -18,7 +18,7 @@ pub fn has_game(folder: &Path) -> bool {
 }
 
 fn is_half(folder: &Path) -> bool {
-    folder.join(OWN).join(HALF).exists()
+    own_in(folder).join(HALF).exists()
 }
 
 /// Why the game in `from` cannot move to `to`, if it cannot.
@@ -49,7 +49,7 @@ fn stranger(folder: &Path) -> Option<String> {
     let first = |path: &str| path.split('/').next().unwrap_or_default().to_lowercase();
     let mut known: Vec<String> = files::fetched(folder).keys().map(|path| first(path)).collect();
     known.extend(files::last_list(folder).iter().map(|file| first(&file.path)));
-    known.extend([OWN, "mods", "accounts", "trove.cfg"].map(str::to_owned));
+    known.extend([OWN, OWN_BEFORE, "mods", "accounts", "trove.cfg"].map(str::to_owned));
     let inside = fs::read_dir(folder).ok()?.flatten();
     let mut names = inside.map(|entry| entry.file_name().to_string_lossy().into_owned());
     names.find(|name| !known.contains(&name.to_lowercase()))
@@ -66,6 +66,8 @@ enum Thing {
 /// Everything in `game` that a move takes along. The accounts' folders are links to the game, made
 /// again when they are needed, except for their mods.
 fn things(game: &Path) -> Result<Vec<Thing>, String> {
+    // Gives it its new name before the walk.
+    own_in(game);
     fn walk(game: &Path, at: &Path, all: &mut Vec<Thing>) -> io::Result<()> {
         for entry in fs::read_dir(game.join(at))? {
             let entry = entry?;
@@ -150,7 +152,7 @@ fn copy(from: &Path, to: &Path, made: Made, progress: &Progress) -> Result<(), S
     let total = all.iter().map(size).sum();
     files::room(to, total)?;
     progress.total.store(total, Ordering::Relaxed);
-    let own = to.join(OWN);
+    let own = own_in(to);
     fs::create_dir_all(&own)
         .and_then(|()| fs::write(own.join(HALF), ""))
         .map_err(|error| files::cannot_write(&own, &error))?;
@@ -194,7 +196,7 @@ pub fn remove_old(from: &Path, to: &Path) -> Result<(), String> {
     let left = |why: &str| t!("moving.the_game_is_moved_the_old", folder = from.display(), why);
     for thing in things(from).map_err(|_| left(t!("moving.it_cannot_be_read")))? {
         if let Thing::File(path, size) = thing
-            && !path.starts_with(OWN)
+            && !path.iter().next().is_some_and(|first| is_own(&first.to_string_lossy()))
             && fs::metadata(to.join(&path)).map(|about| about.len()).ok() != Some(size)
         {
             return Err(left(&t!("moving.changed", path = path.display())));
@@ -212,11 +214,11 @@ pub fn remove_old(from: &Path, to: &Path) -> Result<(), String> {
 pub fn clear(folder: &Path) -> io::Result<()> {
     for entry in fs::read_dir(folder)? {
         let entry = entry?;
-        if entry.file_name() != OWN {
+        if !is_own(&entry.file_name().to_string_lossy()) {
             apart::unlink(&entry.path())?;
         }
     }
-    apart::unlink(&folder.join(OWN))
+    apart::unlink(&own_in(folder))
 }
 
 #[cfg(test)]
@@ -234,7 +236,7 @@ mod tests {
         put(crate::play::EXE, "game");
         put("ui/a.swf", "a");
         put("mods/x.tmod", "x");
-        put(".libretrv/parts/half", "half");
+        put(".newdawn/parts/half", "half");
         let anna = apart::prepare(&game, "anna").unwrap();
         fs::write(anna.join("mods/own.tmod"), "own").unwrap();
         apart::bare(&game).unwrap();
@@ -277,7 +279,7 @@ mod tests {
         assert_eq!(progress.done.load(Ordering::Relaxed), progress.total.load(Ordering::Relaxed));
         assert!(has_game(&from) && has_game(&to));
         assert_eq!(read(&to, "linked/keep.txt").as_deref(), Some("keep"));
-        assert!(!to.join(".libretrv/parts").exists());
+        assert!(!to.join(".newdawn/parts").exists());
         assert!(!to.join("Accounts/anna game/ui").exists(), "the game is not copied per account");
         assert!(!to.join("Accounts/without mods").exists());
         assert_eq!(read(&to, "Accounts/anna game/mods/own.tmod").as_deref(), Some("own"));
@@ -332,8 +334,8 @@ mod tests {
         assert!(no(&from.join("inside")).contains("its own"));
         assert!(no(Path::new("/Glyph/x")).contains("Glyph"));
 
-        fs::remove_file(from.join(".libretrv/made")).unwrap();
-        fs::write(from.join(".libretrv/fetched.json"), r#"{"Trove_x64.exe":"","ui/a.swf":""}"#)
+        fs::remove_file(from.join(".newdawn/made")).unwrap();
+        fs::write(from.join(".newdawn/fetched.json"), r#"{"Trove_x64.exe":"","ui/a.swf":""}"#)
             .unwrap();
         may_move(&from, &dir.path().join("To")).unwrap();
         fs::write(from.join("diary.txt"), "").unwrap();

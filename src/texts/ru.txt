@@ -96,7 +96,6 @@ damaged_files_were_replaced = Заменён {count} повреждённый ф
 files_to_download = Нужно загрузить {count} файл, {size}.|Нужно загрузить {count} файла, {size}.|Нужно загрузить {count} файлов, {size}.
 language = Язык
 make_the_account_on_the_website = Создайте аккаунт на открывшемся сайте, а затем введите здесь его логин и пароль.
-powered_by_libretrv = Работает на LibreTRV
 the_open_source_server = Свободный сервер с открытым кодом, на котором построен New Dawn.
 source_code = Исходный код
 as_the_system = Как в системе
@@ -465,7 +464,7 @@ remove_the_launcher_in_windows_settings = Удалите лаунчер в па�
 the_launcher_is_open_close_it = Лаунчер открыт. Закройте его, затем удалите.
 the_game_is_running_close_it = Игра запущена. Закройте её, затем удалите лаунчер.
 is_still_there_you_can_delete = {path} всё ещё на месте: {error}. Его можно удалить вручную.
-remove_libretrv_launcher_and_its_saved = Удалить New Dawn Launcher и его сохранённые входы с этого компьютера?
+remove_the_launcher_and_its_saved = Удалить New Dawn Launcher и его сохранённые входы с этого компьютера?
 should_this_go_too_it_cannot = Удалить и это? Отменить будет нельзя.
 yes_removes_both_no_keeps_the = "Да" удалит всё, "Нет" оставит игру, "Отмена" не удалит ничего.
 the_game_and_its_mods_with = Игра и её моды, со всем, что есть в {folder}.
@@ -474,7 +473,7 @@ the_game_in_could_not_be = Не удалось удалить игру в {folde
 what_the_launcher_did_not_put = То, что в {folder} поместил не лаунчер, осталось.
 could_not_be_removed = Не удалось удалить {path}: {error}.
 windows_list_of_apps_could_not = Не удалось изменить список приложений Windows: {error}.
-links_could_not_be_removed = Лаунчер не смог перестать открывать ссылки libretrv: {error}.
+links_could_not_be_removed = Лаунчер не смог перестать открывать ссылки: {error}.
 you_can_delete_the_program = Лаунчер удалён. Теперь можно удалить и саму программу: {path}.
 
 [update]

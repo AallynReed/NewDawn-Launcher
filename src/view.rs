@@ -124,36 +124,28 @@ fn classic(app: &Launcher) -> Part<'_> {
     });
     let below = container(below).padding([22, 28]).width(Length::Fill).height(BELOW);
     let below = below.style(look::filled(look::GROUND));
-    let badge = container(powered()).padding([10, 28]).align_right(Length::Fill);
+    let badge = container(source()).padding([10, 28]).align_right(Length::Fill);
     column![space::vertical(), badge].push(strip).push(below).into()
 }
 
-const LIBRE_SOURCE: &str = "https://github.com/RickSteadX/LibreTRV";
-const LIBRE_DISCORD: &str = "https://discord.gg/g9XeGGh73T";
+const SOURCE: &str = "https://github.com/TRV-NewDawn/NewDawn-Server";
 
-/// Says what the servers run, and opens its page.
-pub fn powered<'a>() -> Part<'a> {
-    let mark = look::libre().map(|mark| image(mark).width(22).height(22));
-    let said = row![].push(mark).push(strong(t!("view.powered_by_libretrv"), 14.0));
-    let badge = button(said.spacing(7).align_y(Alignment::Center))
+/// Opens the source code of what the servers run.
+pub fn source<'a>() -> Part<'a> {
+    let badge = button(strong(t!("view.source_code"), 14.0))
         .padding([5, 12])
         .style(look::badge)
-        .on_press(Message::Open(LIBRE_SOURCE.into()));
+        .on_press(Message::Open(SOURCE.into()));
     reach(badge, true)
 }
 
-fn libre<'a>() -> Part<'a> {
-    let open = |url: &str| Message::Open(url.into());
-    let links = row![
-        plain("Discord", Some(open(LIBRE_DISCORD))),
-        plain_as("libre".into(), t!("view.source_code"), Some(open(LIBRE_SOURCE))),
-    ];
+fn about_source<'a>() -> Part<'a> {
     let said = column![
-        strong(t!("view.powered_by_libretrv"), 16.0),
+        strong(t!("view.source_code"), 16.0),
         words(t!("view.the_open_source_server"), 14.0, look::INK_2),
-        links.spacing(10),
+        plain_as("source".into(), "GitHub", Some(Message::Open(SOURCE.into()))),
     ];
-    let mark = look::libre().map(|mark| image(mark).width(48).height(48));
+    let mark = look::mark().map(|mark| image(mark).width(48).height(48));
     row![].push(mark).push(said.spacing(6)).spacing(14).align_y(Alignment::Center).into()
 }
 
@@ -955,7 +947,7 @@ fn settings(app: &Launcher) -> Part<'_> {
             .spacing(10);
         parts = parts.push(block(t!("view.server"), part));
     }
-    let made = container(libre()).padding([14, 16]).width(Length::Fill).style(look::block);
+    let made = container(about_source()).padding([14, 16]).width(Length::Fill).style(look::block);
     parts = parts.push(made);
     let said = if app.copied {
         t!("view.the_details_are_copied_paste_them")

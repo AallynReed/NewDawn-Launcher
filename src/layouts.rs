@@ -17,7 +17,7 @@ use crate::look::{self, strong, words};
 use crate::network;
 use crate::settings::Layout;
 use crate::view::{
-    self, Part, eye, fitted, going, link, main_button, powered, refresh, trouble, versions,
+    self, Part, eye, fitted, going, link, main_button, refresh, source, trouble, versions,
     versions_line,
 };
 
@@ -337,7 +337,7 @@ fn cards(app: &Launcher) -> Part<'_> {
         .padding(iced::Padding::ZERO.right(14));
     let said = scrollable(said).style(look::scroll).width(Length::Fill).height(Length::Fill);
     let press = column![main_button(label, enabled)].push(several(app)).spacing(10).width(330);
-    let last = row![powered(), space::horizontal(), versions_line(app)];
+    let last = row![source(), space::horizontal(), versions_line(app)];
     let last = last.align_y(Alignment::Center);
     let foot = column![row![said, press].spacing(30).height(Length::Fill), last];
     let foot = container(foot).padding(iced::Padding::from([14, 28]).bottom(8)).height(FOOT);
@@ -444,7 +444,7 @@ fn side(app: &Launcher, size: Size, high: f32) -> Part<'_> {
         .push(ban(app))
         .push(list)
         .push(trouble(app, Place::SignIn))
-        .push(row![container(links).width(Length::Fill), powered()].align_y(Alignment::End))
+        .push(row![container(links).width(Length::Fill), source()].align_y(Alignment::End))
         .spacing(10);
     let middle = container(middle).padding([14, 24]).width(Length::Fill).height(Length::Fill);
     let middle = middle.style(look::filled(look::GROUND));
@@ -492,7 +492,7 @@ fn bar(app: &Launcher) -> Part<'_> {
         .style(look::tile(false))
         .on_press(Message::Menu(!app.menu));
     let play = container(main_button(label, enabled)).width(270);
-    let foot = row![powered(), refresh(app)]
+    let foot = row![source(), refresh(app)]
         .push(space::horizontal())
         .push(versions_line(app))
         .spacing(14)

@@ -3231,13 +3231,13 @@ pub mod tests {
     }
 
     #[test]
-    fn libretrv_is_named() {
+    fn the_source_code_is_named() {
         let own = tempfile::tempdir().unwrap();
         let mut launcher = ready(own.path());
         signed_in(&mut launcher, "anna");
-        look_at(&mut launcher, "libre", "play");
+        look_at(&mut launcher, "source", "play");
         launcher.settings_open = true;
-        look_at(&mut launcher, "libre-settings", "libre");
+        look_at(&mut launcher, "source-settings", "source");
     }
 
     #[test]
@@ -3987,11 +3987,11 @@ pub mod tests {
             let size = Size::new(1000.0, 640.0);
             keys::tests::Window::new(view::view(launcher), size).stops(over)
         };
-        // Five tabs, two fields, the tick, "Create an account", Refresh, Settings and LibreTRV.
+        // Five tabs, two fields, the tick, "Create an account", Refresh, Settings and the source code.
         assert_eq!(stops(&launcher, false), 12);
         signed_in(&mut launcher, "anna");
         signed_in(&mut launcher, "bert");
-        // Five tabs, four for each account, "Add an account", Play, Refresh, Settings and LibreTRV.
+        // Five tabs, four for each account, "Add an account", Play, Refresh, Settings and the source code.
         assert_eq!(stops(&launcher, false), 18);
         launcher.settings_open = true;
         let size = Size::new(1000.0, 640.0);

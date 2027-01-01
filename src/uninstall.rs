@@ -18,7 +18,7 @@ use winreg::RegKey;
 #[cfg(windows)]
 use winreg::enums::HKEY_CURRENT_USER;
 
-use crate::files::{self, Made, OWN};
+use crate::files::{self, Made, own_in};
 #[cfg(target_os = "linux")]
 use crate::linux;
 use crate::settings::{self, Settings};
@@ -31,7 +31,10 @@ pub const TITLE: &str = "New Dawn Launcher";
 
 /// Where Windows lists the apps of this user alone, which needs no admin rights.
 #[cfg(windows)]
-const APPS: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\LibreTRV Launcher";
+const APPS: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\New Dawn Launcher";
+/// Where launchers before 2027.01.02 put it.
+#[cfg(windows)]
+const APPS_BEFORE: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\LibreTRV Launcher";
 
 pub fn asked() -> bool {
     std::env::args().skip(1).any(|arg| arg == ASKED)
@@ -40,7 +43,30 @@ pub fn asked() -> bool {
 /// Puts the installed launcher, `home`, in Windows' list of apps.
 #[cfg(windows)]
 pub fn list(home: &Path) -> io::Result<()> {
-    list_at(APPS, home)
+    list_at(apps(), home)
+}
+
+/// The launcher keeps its old entry as long as it is in its old folder.
+#[cfg(windows)]
+fn apps() -> &'static str {
+    if install::is_before(&settings::own_folder()) { APPS_BEFORE } else { APPS }
+}
+
+/// Turns what Windows has of the launcher in its old folder to `home`, once: the old entry goes last.
+#[cfg(windows)]
+pub fn take_over(home: &Path) -> Result<(), String> {
+    let old = install::home_in(&settings::own_folders()[1]);
+    take_over_at(APPS_BEFORE, &old, home, install::PINNED)
+}
+
+#[cfg(windows)]
+fn take_over_at(key: &str, old: &Path, home: &Path, places: &str) -> Result<(), String> {
+    let user = RegKey::predef(HKEY_CURRENT_USER);
+    if old.exists() || user.open_subkey(key).is_err() {
+        return Ok(());
+    }
+    install::turn_shortcuts(old, home, places)?;
+    user.delete_subkey_all(key).map_err(|error| error.to_string())
 }
 
 #[cfg(windows)]
@@ -103,7 +129,7 @@ pub fn run() {
     let Some(with_game) = ask(&settings, &own) else { return };
     drop(lock);
     #[cfg(windows)]
-    let out = Out { own: &own, key: APPS, links: LINKS, places: install::PLACES };
+    let out = Out { own: &own, key: apps(), links: LINKS, places: install::PLACES };
     #[cfg(not(windows))]
     let out = Out { own: &own };
     match out.remove(&settings, with_game) {
@@ -123,7 +149,7 @@ pub fn run() {
     }
     #[cfg(windows)]
     if let Err(error) = out.end(std::process::id()) {
-        let exe = own.join(install::NAME);
+        let exe = install::home_in(&own);
         let why = t!("uninstall.is_still_there_you_can_delete", path = exe.display(), error);
         say(MessageLevel::Error, &why);
     }
@@ -131,7 +157,7 @@ pub fn run() {
 
 /// Whether the game goes too; none when nothing goes.
 fn ask(settings: &Settings, own: &Path) -> Option<bool> {
-    let launcher = t!("uninstall.remove_libretrv_launcher_and_its_saved");
+    let launcher = t!("uninstall.remove_the_launcher_and_its_saved");
     let games = settings.game_folders(own);
     let what: Vec<String> =
         games.iter().filter_map(|game| what_goes(settings, own, game)).collect();
@@ -151,7 +177,7 @@ fn made(settings: &Settings, own: &Path, game: &Path) -> Option<Made> {
 
 /// What of the game the launcher may remove, in words; none when that is nothing.
 fn what_goes(settings: &Settings, own: &Path, game: &Path) -> Option<String> {
-    if !game.join(OWN).is_dir() || settings::may_hold_game(game).is_err() {
+    if !own_in(game).is_dir() || settings::may_hold_game(game).is_err() {
         return None;
     }
     let folder = game.display();
@@ -230,9 +256,9 @@ impl Out<'_> {
             forget(server, "")?;
         }
         #[cfg(windows)]
-        install::remove_shortcuts(&own.join(install::NAME), self.places)?;
+        install::remove_shortcuts(&install::home_in(own), self.places)?;
         #[cfg(windows)]
-        end_links(self.links, &own.join(install::NAME))
+        end_links(self.links, &install::home_in(own))
             .map_err(|error| t!("uninstall.links_could_not_be_removed", error))?;
         // Its entry is known by the program, which goes next.
         #[cfg(not(windows))]
@@ -276,7 +302,7 @@ try { [IO.Directory]::Delete($env:TRV_OWN) } catch { }";
         Command::new("powershell.exe")
             .args(["-NoProfile", "-NonInteractive", "-Command", script])
             .env("TRV_ID", id.to_string())
-            .env("TRV_EXE", self.own.join(install::NAME))
+            .env("TRV_EXE", install::home_in(self.own))
             .env("TRV_OWN", self.own)
             // A folder that a process is in cannot be removed.
             .current_dir(std::env::temp_dir())
@@ -307,15 +333,22 @@ fn own_files(own: &Path) -> Vec<PathBuf> {
     // Here a program can go while it runs.
     #[cfg(not(windows))]
     let known = [&known[..], &linux::FILES, &[install::NAME]].concat();
-    let program = "LibreTRV-Launcher.";
+    let programs = [install::NAME, install::BEFORE].map(|name| {
+        let stem = name.strip_suffix(".exe").unwrap_or(name);
+        format!("{stem}.")
+    });
+    // The program that runs cannot go yet.
+    let program = install::home_in(own);
     let ours = |name: &str| {
         let ticket = name.starts_with("sign-in-") && name.ends_with(".txt");
         let key = name.starts_with("server-") && name.ends_with(".pem");
-        let old = name.strip_prefix(program).is_some_and(|end| {
+        let end = programs.iter().find_map(|program| name.strip_prefix(program.as_str()));
+        let old = end.is_some_and(|end| {
             let number = end.strip_prefix("old").or_else(|| end.strip_prefix("new"));
             number.is_some_and(|number| number.bytes().all(|byte| byte.is_ascii_digit()))
         });
-        known.contains(&name) || ticket || key || old
+        let left = name == install::BEFORE && !program.ends_with(name);
+        known.contains(&name) || ticket || key || old || left
     };
     let inside = fs::read_dir(own).into_iter().flatten().flatten();
     let files = inside.filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()));
@@ -338,7 +371,7 @@ fn remove_game(folder: &Path, made: Option<Made>) -> io::Result<bool> {
             for (path, sha256) in files::fetched(folder) {
                 files::remove_fetched(folder, &path, &sha256)?;
             }
-            apart::unlink(&folder.join(OWN))?;
+            apart::unlink(&own_in(folder))?;
             Ok(fs::read_dir(folder)?.next().is_none())
         }
     }
@@ -366,10 +399,16 @@ mod tests {
         {
             put(path);
         }
-        for path in [install::NAME, "LibreTRV-Launcher.old0", "version.txt", "faces/0a.png"] {
+        for path in [
+            install::NAME,
+            install::BEFORE,
+            "LibreTRV-Launcher.old0",
+            "version.txt",
+            "faces/0a.png",
+        ] {
             put(path);
         }
-        put("Game/.libretrv/list.json");
+        put("Game/.newdawn/list.json");
         let out = Out { own: &own };
         let names = || {
             let inside = fs::read_dir(&own).unwrap().flatten();
@@ -431,9 +470,9 @@ mod tests {
     #[test]
     fn windows_lists_the_launcher() {
         let key = Key::new("list");
-        list_at(&key.0, Path::new(r"C:\A b\LibreTRV-Launcher.exe")).unwrap();
+        list_at(&key.0, Path::new(r"C:\A b\NewDawn-Launcher.exe")).unwrap();
         let read = |name| key.open().unwrap().get_value::<String, _>(name).unwrap();
-        assert_eq!(read("UninstallString"), r#""C:\A b\LibreTRV-Launcher.exe" --uninstall"#);
+        assert_eq!(read("UninstallString"), r#""C:\A b\NewDawn-Launcher.exe" --uninstall"#);
         assert_eq!(
             (read("DisplayVersion").as_str(), read("InstallLocation").as_str()),
             (VERSION, r"C:\A b")
@@ -451,8 +490,9 @@ mod tests {
         for name in ["launcher.log", "launcher.lock", "sign-in-12.txt", "version.txt"] {
             put(&own, name, "x");
         }
-        for name in ["LibreTRV-Launcher.exe", "LibreTRV-Launcher.old0", "LibreTRV-Launcher.new77"] {
-            put(&own, name, "x");
+        for end in ["exe", "old0", "new77"] {
+            put(&own, &format!("NewDawn-Launcher.{end}"), "x");
+            put(&own, &format!("LibreTRV-Launcher.{end}"), "x");
         }
         list_at(&key.0, &own.join(install::NAME)).unwrap();
         (own, settings)
@@ -470,8 +510,8 @@ mod tests {
         put(&own, "notes.txt", "the player's");
         put(&own, "faces/0a.png", "a picture");
         put(&own, "server-0123456789abcdef.pem", "key");
-        put(&own, "Game second.example.org/.libretrv/list.json", "{}");
-        put(&own, "Game/.libretrv/list.json", "{}");
+        put(&own, "Game second.example.org/.newdawn/list.json", "{}");
+        put(&own, "Game/.newdawn/list.json", "{}");
         put(&own, "Game/Trove_x64.exe", "game");
         let exe = own.join(install::NAME);
         let places = places.display().to_string();
@@ -489,7 +529,7 @@ mod tests {
         let out = Out { own: &own, key: &key.0, links: &links.0, places: &places };
         assert_eq!(out.remove(&settings, false), Ok(None));
         let games = ["Game", "Game second.example.org"];
-        assert_eq!(names(&own), [&games[..], &["LibreTRV-Launcher.exe", "notes.txt"]].concat());
+        assert_eq!(names(&own), [&games[..], &["NewDawn-Launcher.exe", "notes.txt"]].concat());
         assert!(names(Path::new(&places)).is_empty());
         assert!(key.open().is_err() && links.open().is_err());
         assert!(own.join("Game/Trove_x64.exe").exists());
@@ -498,7 +538,7 @@ mod tests {
 
         opened_by(Path::new(r"C:\other.exe"));
         assert_eq!(out.remove(&settings, true), Ok(None));
-        assert_eq!(names(&own), ["LibreTRV-Launcher.exe", "notes.txt"]);
+        assert_eq!(names(&own), ["NewDawn-Launcher.exe", "notes.txt"]);
         assert!(links.open().is_ok(), "another program has the links now");
     }
 
@@ -526,6 +566,30 @@ mod tests {
     }
 
     #[test]
+    fn what_windows_has_of_the_old_launcher_leads_to_the_new_one() {
+        let all = tempfile::tempdir().unwrap();
+        let places = all.path().join("Desktop");
+        fs::create_dir(&places).unwrap();
+        let key = Key::new("before");
+        let old = all.path().join("LibreTRV").join(install::BEFORE);
+        let home = all.path().join("NewDawn").join(install::NAME);
+        let shown = places.display().to_string();
+        put(&all.path().join("NewDawn"), install::NAME, "x");
+        list_at(&key.0, &old).unwrap();
+        install::shortcuts(&old, &shown);
+        let (own, other) = (places.join("New Dawn Launcher.lnk"), places.join("Play.lnk"));
+        fs::rename(&own, &other).unwrap();
+        install::shortcuts(&all.path().join("other.exe"), &shown);
+        take_over_at(&key.0, &old, &home, &shown).unwrap();
+        assert!(key.open().is_err());
+        // What leads to the new one goes with it, and only that.
+        fs::rename(&own, places.join("x")).unwrap();
+        fs::rename(&other, &own).unwrap();
+        install::remove_shortcuts(&home, &shown).unwrap();
+        assert_eq!(names(&places), ["x"]);
+    }
+
+    #[test]
     fn a_shortcut_to_something_else_stays() {
         let all = tempfile::tempdir().unwrap();
         let places = all.path().display().to_string();
@@ -547,20 +611,20 @@ mod tests {
         // A game that was there first.
         put(&folder, "Trove_x64.exe", "theirs");
         assert_eq!(what_goes(&settings, &own, &folder), None);
-        put(&folder, ".libretrv/found", "");
+        put(&folder, ".newdawn/found", "");
         assert_eq!(what_goes(&settings, &own, &folder), None);
         assert_eq!(out.remove(&settings, true), Ok(None));
         assert!(folder.join("Trove_x64.exe").exists());
 
         // A folder with things of the player's, and the launcher's game among them.
-        fs::remove_file(folder.join(".libretrv/found")).unwrap();
+        fs::remove_file(folder.join(".newdawn/found")).unwrap();
         put(&folder, "photos/a.png", "theirs");
         put(&folder, "ui/a.swf", "changed");
         put(&folder, "mods/x.tmod", "mod");
         let game = files::hash_of(&folder.join("Trove_x64.exe")).unwrap();
         let other = "0".repeat(64);
         let fetched = format!(r#"{{"Trove_x64.exe": "{game}", "ui/a.swf": "{other}"}}"#);
-        put(&folder, ".libretrv/fetched.json", &fetched);
+        put(&folder, ".newdawn/fetched.json", &fetched);
         apart::prepare(&folder, "anna").unwrap();
         assert!(what_goes(&settings, &own, &folder).unwrap().contains("The game's files"));
         assert!(out.remove(&settings, true).unwrap().unwrap().contains("is still there"));

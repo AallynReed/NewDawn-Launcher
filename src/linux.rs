@@ -141,6 +141,16 @@ pub fn user_folder(own: &Path) -> PathBuf {
     user.map(|user| users.join(user)).filter(|folder| folder.is_dir()).unwrap_or(proton)
 }
 
+/// Leads Proton's link to its own folder, which names it in full, to where the folder is now.
+pub fn follow_prefix(old: &Path, new: &Path) {
+    let link = new.join(PREFIX).join("pfx");
+    let inside = fs::read_link(&link).ok();
+    let inside = inside.and_then(|to| to.strip_prefix(old).map(|rest| new.join(rest)).ok());
+    if let Some(to) = inside {
+        let _ = fs::remove_file(&link).and_then(|()| std::os::unix::fs::symlink(to, &link));
+    }
+}
+
 /// Keeps other users of the PC out of `own`, which holds sign-ins while a game starts.
 pub fn keep_private(own: &Path) -> io::Result<()> {
     fs::create_dir_all(own)?;
@@ -334,7 +344,7 @@ fn quoted(path: &str) -> String {
 pub fn unlist(own: &Path) -> io::Result<()> {
     let (Some(menu), Ok(program)) = (menu(), program()) else { return Ok(()) };
     unlist_in(&menu, &program)?;
-    unlist_in(&menu, &own.join(install::NAME))
+    unlist_in(&menu, &install::home_in(own))
 }
 
 fn unlist_in(menu: &Path, program: &Path) -> io::Result<()> {
@@ -402,7 +412,7 @@ mod tests {
         let ticket = for_windows(Path::new("/own/sign-in-1.txt"));
         let given = format!("-C\0[Auth] ChannelId = 1\0-C\0[User] Ticket = {ticket}\0\0\0");
         let is = |start: &str| is_game(format!("{start}\0{given}").as_bytes(), &ticket);
-        assert!(is(r"S:\own\Game\libretrv-client.exe"));
+        assert!(is(r"S:\own\Game\NewDawn.exe"));
         for starts in
             ["python3\0/bin/umu-run\0/g/a.exe", "c:\\steam.exe\0/g/a.exe", "wine\0/g/a.exe"]
         {
@@ -420,7 +430,7 @@ mod tests {
     #[test]
     fn a_crash_is_known_by_what_it_leaves() {
         let game = tempfile::tempdir().unwrap();
-        let (dump, now) = (game.path().join("libretrv-client.300.dmp"), SystemTime::now());
+        let (dump, now) = (game.path().join("NewDawn.300.dmp"), SystemTime::now());
         fs::write(&dump, "").unwrap();
         let hour = Duration::from_secs(3600);
         assert!(has_crashed(game.path(), now - hour));
@@ -429,7 +439,7 @@ mod tests {
         set(now - DUMPED * 2).unwrap();
         assert!(!has_crashed(game.path(), now - hour), "another game left it a while ago");
         set(now).unwrap();
-        fs::rename(dump, game.path().join("libretrv-client.300.txt")).unwrap();
+        fs::rename(dump, game.path().join("NewDawn.300.txt")).unwrap();
         assert!(!has_crashed(game.path(), now - hour));
     }
 

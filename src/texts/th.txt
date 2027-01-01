@@ -96,7 +96,6 @@ damaged_files_were_replaced = แทนที่^ไฟล์ที่เสี�
 files_to_download = ต้องดาวน์โหลด {count} ไฟล์ {size}
 language = ภาษา
 make_the_account_on_the_website = สร้างบัญชี^บนเว็บไซต์^ที่เปิดขึ้น แล้ว^พิมพ์ชื่อล็อกอิน^และรหัสผ่าน^ที่นี่
-powered_by_libretrv = ขับเคลื่อนโดย^ LibreTRV
 the_open_source_server = เซิร์ฟเวอร์^โอเพนซอร์ส^ที่ใช้ฟรี^ ซึ่งเป็น^พื้นฐาน^ของ^ New Dawn
 source_code = ซอร์สโค้ด
 as_the_system = ตาม^ระบบ
@@ -465,7 +464,7 @@ remove_the_launcher_in_windows_settings = นำตัวเปิดเกม�
 the_launcher_is_open_close_it = ตัวเปิดเกม^เปิดอยู่ ปิดก่อน แล้วจึงนำออก
 the_game_is_running_close_it = เกมทำงานอยู่ ปิดเกมก่อน แล้วจึงนำ^ตัวเปิดเกมออก
 is_still_there_you_can_delete = {path} ยังอยู่: {error} คุณลบเองได้
-remove_libretrv_launcher_and_its_saved = นำ New Dawn Launcher และการเข้าสู่ระบบ^ที่บันทึกไว้^ออกจากพีซีนี้^ไหม
+remove_the_launcher_and_its_saved = นำ New Dawn Launcher และการเข้าสู่ระบบ^ที่บันทึกไว้^ออกจากพีซีนี้^ไหม
 should_this_go_too_it_cannot = จะนำสิ่งนี้^ออกด้วยไหม การทำเช่นนี้^ย้อนกลับไม่ได้
 yes_removes_both_no_keeps_the = ใช่ นำออกทั้งสองอย่าง ไม่ใช่ เก็บเกมไว้ และ ยกเลิก ไม่นำอะไรออก
 the_game_and_its_mods_with = เกมและม็อด พร้อมทุกอย่าง^ใน {folder}
@@ -474,7 +473,7 @@ the_game_in_could_not_be = นำเกมใน {folder} ออกไม่ไ�
 what_the_launcher_did_not_put = สิ่งที่ตัวเปิดเกม^ไม่ได้วางไว้^ใน {folder} ยังอยู่
 could_not_be_removed = นำ {path} ออกไม่ได้: {error}
 windows_list_of_apps_could_not = แก้รายการแอป^ของ Windows ไม่ได้: {error}
-links_could_not_be_removed = ตัวเปิดเกม^เลิกเปิดลิงก์ libretrv: ไม่ได้: {error}
+links_could_not_be_removed = ตัวเปิดเกม^เลิกเปิดลิงก์ไม่ได้: {error}
 you_can_delete_the_program = ลบ^ตัวเปิดเกม^แล้ว ตอนนี้^คุณลบ^ตัวโปรแกรม^ได้ด้วย: {path}
 
 [update]

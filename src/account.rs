@@ -758,7 +758,7 @@ impl Page {
                 let name = name.map_or_else(String::new, |name| format!("-{name}"));
                 let picker = rfd::FileDialog::new()
                     .add_filter("JSON", &["json"])
-                    .set_file_name(format!("libretrv{name}.json"));
+                    .set_file_name(format!("newdawn{name}.json"));
                 let saved = match picker.save_file() {
                     Some(file) => download(&agent, &info, &session, &file).map(|()| Some(file)),
                     None => Ok(None),

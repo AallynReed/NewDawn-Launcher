@@ -96,7 +96,6 @@ damaged_files_were_replaced = {count} fichier endommagé a été remplacé. Vous
 files_to_download = {count} fichier à télécharger, {size}.|{count} fichiers à télécharger, {size}.
 language = Langue
 make_the_account_on_the_website = Créez votre compte sur le site qui s'est ouvert, puis saisissez ici son identifiant et son mot de passe.
-powered_by_libretrv = Propulsé par LibreTRV
 the_open_source_server = Le serveur libre et open source sur lequel repose New Dawn.
 source_code = Code source
 as_the_system = Comme le système
@@ -465,7 +464,7 @@ remove_the_launcher_in_windows_settings = Retirez le launcher dans les Paramètr
 the_launcher_is_open_close_it = Le launcher est ouvert. Fermez-le, puis retirez-le.
 the_game_is_running_close_it = Le jeu est en cours. Fermez-le, puis retirez le launcher.
 is_still_there_you_can_delete = {path} est encore là : {error}. Vous pouvez le supprimer.
-remove_libretrv_launcher_and_its_saved = Retirer de ce PC New Dawn Launcher et ses connexions enregistrées ?
+remove_the_launcher_and_its_saved = Retirer de ce PC New Dawn Launcher et ses connexions enregistrées ?
 should_this_go_too_it_cannot = Retirer aussi ceci ? C'est irréversible.
 yes_removes_both_no_keeps_the = Oui retire les deux, Non garde le jeu, et Annuler ne retire rien.
 the_game_and_its_mods_with = Le jeu et ses mods, avec tout ce que contient {folder}.
@@ -474,7 +473,7 @@ the_game_in_could_not_be = Le jeu dans {folder} n'a pas pu être retiré : {erro
 what_the_launcher_did_not_put = Ce que le launcher n'a pas mis dans {folder} est encore là.
 could_not_be_removed = {path} n'a pas pu être retiré : {error}.
 windows_list_of_apps_could_not = La liste des applications de Windows n'a pas pu être modifiée : {error}.
-links_could_not_be_removed = Le launcher n'a pas pu cesser d'ouvrir les liens libretrv: ; {error}.
+links_could_not_be_removed = Le launcher n'a pas pu cesser d'ouvrir les liens : {error}.
 you_can_delete_the_program = Le launcher est supprimé. Vous pouvez maintenant supprimer aussi son programme : {path}.
 
 [update]

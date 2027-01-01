@@ -1,5 +1,5 @@
 [package]
-name = "libretrv-launcher"
+name = "newdawn-launcher"
 version = "2027.1.1-beta"
 edition = "2024"
 license = "AGPL-3.0-or-later"
@@ -7,7 +7,7 @@ repository = "https://github.com/TRV-NewDawn/NewDawn-Launcher"
 description = "Native launcher for New Dawn"
 
 [[bin]]
-name = "LibreTRV-Launcher"
+name = "NewDawn-Launcher"
 path = "src/main.rs"
 
 [dependencies]

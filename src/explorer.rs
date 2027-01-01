@@ -81,7 +81,7 @@ impl Tree {
             let mut parts = path.split('/');
             let first = parts.next().unwrap_or_default();
             // An account's folder is the game's again, but for its mods.
-            first != files::OWN
+            !files::is_own(first)
                 && (first != apart::FOLDERS.to_lowercase() || parts.nth(1) == Some("mods"))
         });
         indexes.sort();
@@ -753,7 +753,7 @@ pub mod tests {
         pack(game, &[("root.txt", b"x")]);
         pack(&game.join("Accounts/anna game"), &[("no.txt", b"x")]);
         pack(&game.join("Accounts/anna game/mods/y"), &[("a.txt", b"x")]);
-        pack(&game.join(".libretrv/next/ui"), &[("no.txt", b"x")]);
+        pack(&game.join(".newdawn/next/ui"), &[("no.txt", b"x")]);
         fs::create_dir_all(game.join("bad")).unwrap();
         fs::write(game.join("bad/index.tfi"), [0xff; 9]).unwrap();
         let tree = Tree::read(game).unwrap();

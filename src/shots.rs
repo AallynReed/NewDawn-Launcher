@@ -449,7 +449,7 @@ pub mod tests {
     #[ignore = "leaves a file in the recycle bin"]
     fn a_deleted_one_is_in_the_recycle_bin() {
         let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().join("libretrv launcher test.png");
+        let path = folder.path().join("newdawn launcher test.png");
         fs::write(&path, "a test of the launcher").unwrap();
         with(&path, RECYCLE).unwrap();
         assert!(!path.exists());

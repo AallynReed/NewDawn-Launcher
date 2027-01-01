@@ -288,13 +288,28 @@ impl Default for Settings {
     }
 }
 
-/// The launcher's folder in the user's local data, which other users of the PC cannot read.
+/// The launcher's folder in the user's local data, and the one that launchers before 2027.01.02 had.
+const FOLDERS: [&str; 2] = ["NewDawn", "LibreTRV"];
+
+/// The launcher's folder in the user's local data, which other users of the PC cannot read. It is the old one until
+/// `install` has moved it.
 pub fn own_folder() -> PathBuf {
+    let [new, old] = own_folders();
+    if old.is_dir() && is_bare(&new) { old } else { new }
+}
+
+/// Whether nothing is in `folder`, or it is not there.
+pub fn is_bare(folder: &Path) -> bool {
+    fs::read_dir(folder).map_or(true, |mut inside| inside.next().is_none())
+}
+
+/// The launcher's folder and the old one.
+pub fn own_folders() -> [PathBuf; 2] {
     #[cfg(windows)]
     let base = std::env::var_os("LOCALAPPDATA").map_or_else(std::env::temp_dir, PathBuf::from);
     #[cfg(not(windows))]
     let base = dirs::data_local_dir().unwrap_or_else(std::env::temp_dir);
-    base.join("LibreTRV")
+    FOLDERS.map(|name| base.join(name))
 }
 
 /// The language picked, before the settings are loaded: a damaged file is left as it is.
@@ -308,13 +323,31 @@ impl Settings {
     pub fn load(own: &Path) -> Self {
         let read = |name| serde_json::from_slice(&fs::read(own.join(name)).ok()?).ok();
         if let Some(settings) = read(FILE) {
-            return settings;
+            return Self::moved_with(settings, own);
         }
         let there = own.join(FILE).exists();
         if there {
             let _ = fs::rename(own.join(FILE), own.join("launcher.damaged.json"));
         }
-        read(BEFORE).unwrap_or_else(|| Self { damaged: there, ..Self::default() })
+        let before = read(BEFORE).map(|settings| Self::moved_with(settings, own));
+        before.unwrap_or_else(|| Self { damaged: there, ..Self::default() })
+    }
+
+    /// The games in the launcher's old folder went along when `own` took its place.
+    fn moved_with(mut self, own: &Path) -> Self {
+        if own.file_name().is_none_or(|name| name != FOLDERS[0]) {
+            return self;
+        }
+        let old = own.with_file_name(FOLDERS[1]);
+        let small = |path: &Path| PathBuf::from(path.to_string_lossy().to_lowercase());
+        let parts = old.components().count();
+        let added = self.added.iter_mut().map(|one| &mut one.folder);
+        for folder in added.chain([&mut self.folder]).flatten() {
+            if small(folder).starts_with(small(&old)) {
+                *folder = own.join(folder.components().skip(parts).collect::<PathBuf>());
+            }
+        }
+        self
     }
 
     /// Puts New Dawn's new addresses in the place of the old ones, and takes the kept sign-ins along.
@@ -632,6 +665,27 @@ pub fn may_hold_game(folder: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn games_go_along_with_the_launchers_folder() {
+        let base = tempfile::tempdir().unwrap();
+        let [new, old] = FOLDERS.map(|name| base.path().join(name));
+        let elsewhere = base.path().join("LibreTRV games/Game");
+        let added = |folder: PathBuf| Added { address: "https://a".into(), folder: Some(folder) };
+        let settings = Settings {
+            folder: Some(old.join("Game")),
+            added: vec![added(old.join("Game a")), added(elsewhere.clone())],
+            ..Settings::default()
+        };
+        settings.save(&old).unwrap();
+        assert_eq!(Settings::load(&old).folder, Some(old.join("Game")));
+        fs::rename(&old, &new).unwrap();
+        let settings = Settings::load(&new);
+        assert_eq!(settings.folder, Some(new.join("Game")));
+        assert!(settings.is_default(&new, &new.join("Game")));
+        let folders = settings.added.into_iter().map(|one| one.folder.unwrap());
+        assert_eq!(folders.collect::<Vec<_>>(), [new.join("Game a"), elsewhere]);
+    }
 
     #[test]
     fn the_server_file_is_read_past_comments() {

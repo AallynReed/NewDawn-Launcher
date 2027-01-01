@@ -96,7 +96,6 @@ damaged_files_were_replaced = 已替换 {count} 个损坏的文件。可以重�
 files_to_download = 需要下载 {count} 个文件，{size}。
 language = 语言
 make_the_account_on_the_website = 请在打开的网站上创建账号，然后在这里输入登录名和密码。
-powered_by_libretrv = 由 LibreTRV 驱动
 the_open_source_server = New Dawn 所基于的免费开源服务器。
 source_code = 源代码
 as_the_system = 跟随系统
@@ -465,7 +464,7 @@ remove_the_launcher_in_windows_settings = 请在 Windows 设置的"应用"、"�
 the_launcher_is_open_close_it = 启动器正在运行。请先关闭，然后移除。
 the_game_is_running_close_it = 游戏正在运行。请先关闭游戏，然后移除启动器。
 is_still_there_you_can_delete = {path} 仍然存在：{error}。你可以手动删除。
-remove_libretrv_launcher_and_its_saved = 要从此电脑移除 New Dawn Launcher 及其保存的登录信息吗？
+remove_the_launcher_and_its_saved = 要从此电脑移除 New Dawn Launcher 及其保存的登录信息吗？
 should_this_go_too_it_cannot = 以下内容也要移除吗？此操作无法撤销。
 yes_removes_both_no_keeps_the = "是"移除两者，"否"保留游戏，"取消"不移除任何内容。
 the_game_and_its_mods_with = 游戏及其模组，以及 {folder} 中的所有内容。
@@ -474,7 +473,7 @@ the_game_in_could_not_be = 无法移除 {folder} 中的游戏：{error}。
 what_the_launcher_did_not_put = {folder} 中不是由启动器放入的内容仍然保留。
 could_not_be_removed = 无法移除 {path}：{error}。
 windows_list_of_apps_could_not = 无法更改 Windows 的应用列表：{error}。
-links_could_not_be_removed = 启动器无法停止打开 libretrv: 链接：{error}。
+links_could_not_be_removed = 启动器无法停止打开 链接：{error}。
 you_can_delete_the_program = 启动器已移除。现在也可以删除它的程序：{path}。
 
 [update]

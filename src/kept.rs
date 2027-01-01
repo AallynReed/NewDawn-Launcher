@@ -6,27 +6,44 @@ use std::sync::{Mutex, PoisonError};
 use keyring::{Entry, Error};
 use zeroize::Zeroizing;
 
-const SERVICE: &str = "LibreTRV Launcher";
+const SERVICE: &str = "New Dawn Launcher";
+/// What launchers before 2027.01.02 kept them under.
+const BEFORE: &str = "LibreTRV Launcher";
 
 /// Runs `job` on an entry alone: Windows mixes up what several threads ask of it at once.
 fn with<T>(
+    service: &str,
     server: &str,
     name: &str,
     job: impl FnOnce(Entry) -> Result<T, Error>,
 ) -> Result<T, Error> {
     static ONE: Mutex<()> = Mutex::new(());
     let _alone = ONE.lock().unwrap_or_else(PoisonError::into_inner);
-    job(Entry::new(SERVICE, format!("{server} {name}").trim_end())?)
+    job(Entry::new(service, format!("{server} {name}").trim_end())?)
 }
 
 pub fn load(server: &str, name: &str) -> Option<Zeroizing<String>> {
-    let token = with(server, name, |entry| entry.get_password()).ok()?;
-    Some(Zeroizing::new(token))
+    let read = |service| {
+        let token = with(service, server, name, |entry| entry.get_password()).ok()?;
+        Some(Zeroizing::new(token))
+    };
+    read(SERVICE).or_else(|| {
+        let token = read(BEFORE)?;
+        // Saving it also takes the old one away.
+        let _ = save(server, name, &token);
+        Some(token)
+    })
 }
 
 /// Why the sign-in of `name` cannot be read though it may be there, as in a keyring that is locked.
 pub fn unread(server: &str, name: &str) -> Option<String> {
-    match with(server, name, |entry| entry.get_password().map(Zeroizing::new)) {
+    let read =
+        |service| with(service, server, name, |entry| entry.get_password().map(Zeroizing::new));
+    let read = match read(SERVICE) {
+        Err(Error::NoEntry) => read(BEFORE),
+        read => read,
+    };
+    match read {
         Ok(_) | Err(Error::NoEntry) => None,
         #[cfg(windows)]
         Err(_) => None,
@@ -36,7 +53,10 @@ pub fn unread(server: &str, name: &str) -> Option<String> {
 }
 
 pub fn save(server: &str, name: &str, token: &str) -> Result<(), String> {
-    let saved = with(server, name, |entry| entry.set_password(token));
+    let saved = with(SERVICE, server, name, |entry| entry.set_password(token));
+    if saved.is_ok() {
+        let _ = with(BEFORE, server, name, |entry| entry.delete_credential());
+    }
     #[cfg(windows)]
     return saved.map_err(|error| t!("kept.windows_could_not_keep_the_sign", error));
     #[cfg(not(windows))]
@@ -59,8 +79,12 @@ pub fn carry(from: &str, to: &str, name: &str) {
 }
 
 pub fn forget(server: &str, name: &str) -> Result<(), String> {
-    match with(server, name, |entry| entry.delete_credential()) {
-        Ok(()) | Err(Error::NoEntry) => Ok(()),
+    let remove = |service| match with(service, server, name, |entry| entry.delete_credential()) {
+        Err(Error::NoEntry) => Ok(()),
+        done => done,
+    };
+    match remove(BEFORE).and_then(|()| remove(SERVICE)) {
+        Ok(()) => Ok(()),
         #[cfg(windows)]
         Err(error) => Err(t!("kept.windows_could_not_forget_the_sign", error)),
         #[cfg(not(windows))]
@@ -94,6 +118,26 @@ mod tests {
         assert!(load(&server, "a").is_none());
         assert_eq!(load(&server, "b").unwrap().as_str(), "three");
         forget(&server, "b").unwrap();
+    }
+
+    #[test]
+    fn a_sign_in_of_an_older_launcher_is_taken_over() {
+        let server = format!("https://test-before-{}.invalid", std::process::id());
+        let old = |token: &str| {
+            with(BEFORE, &server, "a", |entry| entry.set_password(token)).unwrap();
+        };
+        let has = |service| with(service, &server, "a", |entry| entry.get_password()).is_ok();
+        old("one");
+        assert!(unread(&server, "a").is_none());
+        assert_eq!(load(&server, "a").unwrap().as_str(), "one");
+        assert!(has(SERVICE) && !has(BEFORE));
+        old("older");
+        assert_eq!(load(&server, "a").unwrap().as_str(), "one");
+        save(&server, "a", "two").unwrap();
+        assert!(!has(BEFORE));
+        old("older");
+        forget(&server, "a").unwrap();
+        assert!(!has(SERVICE) && !has(BEFORE));
     }
 
     #[test]
