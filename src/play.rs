@@ -20,11 +20,12 @@ use crate::server::{self, ServerInfo};
 use crate::texts::language;
 
 pub const EXE: &str = "Trove_x64.exe";
-/// New Dawn's client, which a server may hand out without the game's own program.
-const CLIENT: &str = "libretrv-client.exe";
+/// New Dawn's client, which a server may hand out without the game's own program. The second is its old name.
+const CLIENTS: [&str; 2] = ["NewDawn.exe", "libretrv-client.exe"];
 
 pub fn has_game(folder: &Path) -> bool {
-    [EXE, CLIENT].iter().any(|exe| folder.join(exe).is_file())
+    let mut programs = std::iter::once(EXE).chain(CLIENTS);
+    programs.any(|exe| folder.join(exe).is_file())
 }
 const CHANNEL: &str = "131";
 const TICKET_MAX: u64 = 16 * 1024;
@@ -783,7 +784,7 @@ mod tests {
 
     #[test]
     fn a_game_needs_one_of_its_programs() {
-        for exe in [EXE, CLIENT] {
+        for exe in [EXE, CLIENTS[0], CLIENTS[1]] {
             let dir = tempfile::tempdir().unwrap();
             assert!(!has_game(dir.path()));
             fs::write(dir.path().join(exe), "").unwrap();
