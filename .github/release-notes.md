@@ -26,8 +26,9 @@ Linux support is new. The launcher does not update itself there: download new ve
 - **Screenshots:** view, copy and delete them
 - **Account page:** password, email and 2FA
 - **Servers:** find one in the list by name, tag, region or players, each with its own game and accounts
-- **Network account:** one account for every server that takes it
-- **Themes:** dark, light and seasonal
+- **Network account:** one account for every server that takes it, with several characters where the server allows it
+- **Updates:** what changed in the game, the launcher and the server
+- **Your own look:** four layouts, dark, light and seasonal themes, own colors and pictures
 - **10 languages**
 
 `SHA256SUMS` holds the programs' checksums.
