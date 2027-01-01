@@ -19,6 +19,12 @@ pub const SERVER_FILE: &str = "server.txt";
 pub struct Settings {
     pub shade: Shade,
     pub text: TextSize,
+    /// How the Play tab is laid out.
+    pub layout: Layout,
+    /// Whether the layout with the side menu shows what the account picked has reached.
+    pub stats: bool,
+    pub order: Order,
+    pub own_colours: OwnColours,
     /// The language picked; none to read as Windows does.
     #[serde(deserialize_with = "texts::known")]
     pub language: Option<Language>,
@@ -147,6 +153,54 @@ impl TextSize {
     }
 }
 
+/// The colours that the player picked (`crate::appearance`), as `#rrggbb` by what they are for.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OwnColours {
+    dark: BTreeMap<String, String>,
+    light: BTreeMap<String, String>,
+}
+
+impl OwnColours {
+    pub fn get(&self, light: bool) -> &BTreeMap<String, String> {
+        if light { &self.light } else { &self.dark }
+    }
+
+    pub fn of(&mut self, light: bool) -> &mut BTreeMap<String, String> {
+        if light { &mut self.light } else { &mut self.dark }
+    }
+}
+
+/// What the Account tab sorts the accounts by, the highest first.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Order {
+    Name,
+    Power,
+    Mastery,
+    Time,
+    /// As they were added.
+    #[default]
+    #[serde(other)]
+    Added,
+}
+
+/// How the Play tab is laid out (`crate::layouts`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Layout {
+    /// The accounts in a list under the banner, as in every launcher until 2026.12.22b.
+    Classic,
+    /// The tabs at the side, and the accounts beside the one that plays.
+    Side,
+    /// The one that plays and the main button, the others a press away.
+    Bar,
+    /// Every account as a card.
+    #[default]
+    #[serde(other)]
+    Cards,
+}
+
 /// A window's place and size, in the units that Windows gives for text of the normal size.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Place {
@@ -203,6 +257,10 @@ impl Default for Settings {
         Self {
             shade: Shade::default(),
             text: TextSize::default(),
+            layout: Layout::default(),
+            stats: true,
+            order: Order::default(),
+            own_colours: OwnColours::default(),
             language: None,
             theme: Pick::default(),
             place: None,

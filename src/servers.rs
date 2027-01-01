@@ -19,6 +19,7 @@ use crate::keys::reach;
 use crate::look::{self, strong, words};
 use crate::server;
 use crate::settings::Saved;
+use crate::tabs::Heading;
 use crate::view::{Part, link, plain, steady, tab};
 
 /// The Network that this launcher was built for; without one there is no tab.
@@ -533,9 +534,9 @@ impl Servers {
     }
 }
 
-pub fn heading(app: &Launcher) -> Option<Part<'_>> {
+pub fn heading(app: &Launcher) -> Option<Heading> {
     let there = app.servers.is_there();
-    there.then(|| tab(t!("servers.servers"), app.servers.open, send(Message::Show)))
+    there.then(|| (t!("servers.servers"), app.servers.open, send(Message::Show)))
 }
 
 fn sideways<'a>(tabs: impl Into<Part<'a>>) -> Part<'a> {

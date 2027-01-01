@@ -13,7 +13,8 @@ use crate::app::{self, Launcher, work};
 use crate::keys::reach;
 use crate::look::{self, strong, words};
 use crate::server;
-use crate::view::{Part, powered, steady, tab};
+use crate::tabs::Heading;
+use crate::view::{Part, powered, steady};
 
 const ANSWER_MAX: u64 = 1024 * 1024;
 
@@ -176,13 +177,13 @@ fn moment(at: &str) -> Option<chrono::DateTime<chrono::Local>> {
 }
 
 /// `at` as the player's clock has it.
-fn date(at: Option<&String>) -> Option<String> {
+pub fn date(at: Option<&String>) -> Option<String> {
     Some(moment(at?)?.format(t!("account_view.date")).to_string())
 }
 
 /// The tab, for a server that names its API or has news.
-pub fn heading(app: &Launcher) -> Option<Part<'_>> {
-    app.has_home().then(|| tab(t!("home.home"), app.at_home(), send(Message::Show)))
+pub fn heading(app: &Launcher) -> Option<Heading> {
+    app.has_home().then(|| (t!("home.home"), app.at_home(), send(Message::Show)))
 }
 
 fn block<'a>(title: &'a str, inside: Vec<Part<'a>>) -> Part<'a> {
@@ -346,7 +347,9 @@ pub mod tests {
     }
 
     /// Answers one request for each of `answers`, and gives the address and what was asked.
-    fn serve(answers: Vec<(u16, &'static str)>) -> (String, std::thread::JoinHandle<Vec<String>>) {
+    pub fn serve(
+        answers: Vec<(u16, &'static str)>,
+    ) -> (String, std::thread::JoinHandle<Vec<String>>) {
         let listens = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = format!("http://{}", listens.local_addr().unwrap());
         let asked = std::thread::spawn(move || {

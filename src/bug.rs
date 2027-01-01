@@ -346,7 +346,7 @@ pub mod tests {
     }
 
     /// Answers one request with `status` and `body`; the request.
-    fn serve(status: u16, body: &'static str) -> (ServerInfo, std::thread::JoinHandle<String>) {
+    pub fn serve(status: u16, body: &'static str) -> (ServerInfo, std::thread::JoinHandle<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let login = format!("http://{}", listener.local_addr().unwrap());
         let info =

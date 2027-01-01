@@ -345,6 +345,56 @@ mod tests {
         asked
     }
 
+    /// The names that the call at the start of `code` hands over.
+    fn handed(code: &str) -> BTreeSet<&str> {
+        let key = code.find('"').unwrap();
+        let after = key + 2 + code[key + 1..].find('"').unwrap();
+        let (mut depth, mut from, mut all) = (0, after, Vec::new());
+        for (at, c) in code[after..].char_indices() {
+            match c {
+                ')' | ']' | '}' if depth == 0 => {
+                    all.push(&code[from..after + at]);
+                    break;
+                }
+                '(' | '[' | '{' => depth += 1,
+                ')' | ']' | '}' => depth -= 1,
+                ',' if depth == 0 => {
+                    all.push(&code[from..after + at]);
+                    from = after + at + 1;
+                }
+                _ => {}
+            }
+        }
+        let name = |part: &&'_ str| !part.trim().is_empty();
+        all.into_iter().filter(name).map(|part| part.split('=').next().unwrap().trim()).collect()
+    }
+
+    #[test]
+    fn every_text_gets_what_it_names() {
+        let english = read(English);
+        let mut wrong = Vec::new();
+        for file in fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src")).unwrap() {
+            let path = file.unwrap().path();
+            if path.extension().is_none_or(|end| end != "rs") || path.ends_with("texts.rs") {
+                continue;
+            }
+            let code = fs::read_to_string(&path).unwrap();
+            for (at, _) in code.match_indices("t!(").chain(code.match_indices("many!(")) {
+                let before = code[..at].chars().next_back();
+                if before.is_some_and(|c| c.is_alphanumeric() || c == '_') {
+                    continue;
+                }
+                let call = &code[at..];
+                let key = call.split('"').nth(1).unwrap();
+                let (wants, gets) = (names(english[key]), handed(call));
+                if wants != gets {
+                    wrong.push(format!("{key} wants {wants:?} and gets {gets:?}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
     #[test]
     fn every_language_has_every_text() {
         let asked = asked();

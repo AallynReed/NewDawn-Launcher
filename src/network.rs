@@ -14,13 +14,14 @@ use serde_json::{Value, json};
 use ureq::Agent;
 use zeroize::{Zeroize, Zeroizing};
 
+use crate::account::{Free, Other, REST};
 use crate::app::{self, Launcher, work};
 use crate::keys::{self, reach};
 use crate::look::{self, strong, words};
-use crate::play::{self, Refused, SignedIn};
+use crate::play::{self, Character, Named, Refused, SignedIn};
 use crate::server::ServerInfo;
 use crate::servers::NETWORK;
-use crate::settings::Settings;
+use crate::settings::{Layout, Settings};
 use crate::view::{Part, link, plain};
 use crate::{kept, settings, texts};
 
@@ -33,7 +34,7 @@ pub const MARK: &str = "network";
 /// What a pass begins with where a server asks for the account's password.
 const PASS: &str = "network-pass:";
 
-fn site() -> Option<&'static str> {
+pub fn site() -> Option<&'static str> {
     let tested = cfg!(test).then_some("https://network.invalid");
     NETWORK.or(tested).map(|at| at.trim_end_matches('/')).filter(|at| !at.is_empty())
 }
@@ -59,7 +60,7 @@ fn entry(user: &str) -> String {
     format!("{MARK} {user}")
 }
 
-fn token(user: &str) -> Option<Zeroizing<String>> {
+pub fn token(user: &str) -> Option<Zeroizing<String>> {
     kept::load(site()?, &entry(user))
 }
 
@@ -164,6 +165,8 @@ pub enum Step {
     Choose,
     /// The account that they have there already.
     Own,
+    /// The open server banned the player.
+    Banned,
 }
 
 /// An answer that goes on with the next step.
@@ -176,25 +179,43 @@ pub enum Reply {
     Made(bool),
     /// In to the server.
     In(Box<SignedIn>),
+    /// What the server says of the player's ban, where it says anything.
+    Ban(Option<play::Ban>),
 }
 
 #[derive(Clone)]
 pub struct Trouble {
-    why: String,
+    pub why: String,
+    /// The Network's own word for it, when it was the Network that refused.
+    pub word: String,
     field: Option<Field>,
     /// The sign-in is over, or the step has to begin again.
-    over: bool,
+    pub over: bool,
     /// The account on the server asks for a code.
     code: bool,
+    /// The server banned the player.
+    banned: bool,
 }
 
 impl Trouble {
-    fn plain(why: impl Into<String>) -> Self {
-        Self { why: why.into(), field: None, over: false, code: false }
+    pub fn plain(why: impl Into<String>) -> Self {
+        Self {
+            why: why.into(),
+            word: String::new(),
+            field: None,
+            over: false,
+            code: false,
+            banned: false,
+        }
     }
 
-    fn silent() -> Self {
+    pub fn silent() -> Self {
         Self::plain(t!("network.no_answer"))
+    }
+
+    pub fn signed_out() -> Self {
+        let word = "signed-out".to_owned();
+        Self { word, over: true, ..Self::plain(t!("network.signed_out")) }
     }
 }
 
@@ -210,6 +231,19 @@ pub enum Message {
     /// The answer to the question with this number.
     Answered(u64, Result<Reply, Trouble>),
     Entered(String, Result<Box<SignedIn>, Entry>),
+    /// Asks for another character on the open server.
+    Another,
+    /// The typing of the In-Game Name rested since this many changes.
+    Rested(u64),
+    Free(u64, Option<Named>),
+    /// Takes this free name instead.
+    Take(String),
+    /// Shows why the open server banned the player.
+    WhyBanned,
+    /// The addresses of the servers that banned this Network account, unless the Network was silent.
+    Bans(String, Option<Vec<String>>),
+    /// What the characters of a Network account have reached on the server with this address.
+    Reached(String, Vec<Other>),
     SignOut(String),
     Site,
 }
@@ -222,6 +256,8 @@ pub enum Entry {
     New {
         claim: String,
         new: Option<bool>,
+        /// Whether the launcher asks for the In-Game Name, and not the game.
+        names: bool,
     },
     Refused(Refused),
     /// The Network ended the sign-in to it.
@@ -241,7 +277,14 @@ pub struct Page {
     claim: String,
     /// Whether the server gives new accounts, and whether for an invite alone.
     new: Option<bool>,
+    /// The server takes the In-Game Name of a new account.
+    names: bool,
+    free: Option<Free>,
+    typings: u64,
+    /// The player has a character there already.
+    another: bool,
     asks_code: bool,
+    ban: Option<play::Ban>,
     shown: bool,
     working: bool,
     asked: u64,
@@ -260,6 +303,7 @@ fn told(why: &str, said: &str) -> String {
     match why {
         "no-match" => t!("network.no_match").into(),
         "wrong-code" => t!("network.wrong_code").into(),
+        "wrong-password" => t!("network.wrong_password").into(),
         "start-again" => t!("network.start_again").into(),
         "too-many" => t!("network.too_many").into(),
         "password-length" => t!("network.password_rule").into(),
@@ -269,13 +313,19 @@ fn told(why: &str, said: &str) -> String {
         "username-rule" => t!("network.username_rule").into(),
         "signed-out" => t!("network.signed_out").into(),
         "not-taken" => t!("network.not_taken").into(),
+        "banned" => t!("network.banned").into(),
         _ if said.is_empty() => t!("network.no_answer").into(),
         _ => look::short(said, 300),
     }
 }
 
 /// Posts `body` to the Network.
-fn post(agent: &Agent, path: &str, token: Option<&str>, body: &Value) -> Result<Value, Trouble> {
+pub fn post(
+    agent: &Agent,
+    path: &str,
+    token: Option<&str>,
+    body: &Value,
+) -> Result<Value, Trouble> {
     let site = site().ok_or_else(Trouble::silent)?;
     let mut request = agent
         .post(format!("{site}{path}"))
@@ -287,7 +337,19 @@ fn post(agent: &Agent, path: &str, token: Option<&str>, body: &Value) -> Result<
         request = request.header("Authorization", format!("Bearer {token}"));
     }
     let body = Zeroizing::new(body.to_string());
-    let mut answer = request.send(body.as_str()).map_err(|_| Trouble::silent())?;
+    read(request.send(body.as_str()))
+}
+
+/// Asks the Network about the account whose sign-in `token` is.
+pub fn get(agent: &Agent, path: &str, token: &str) -> Result<Value, Trouble> {
+    let site = site().ok_or_else(Trouble::silent)?;
+    let request = agent.get(format!("{site}{path}"));
+    let request = request.config().timeout_global(Some(SLOWEST)).build();
+    read(request.header("Authorization", format!("Bearer {token}")).call())
+}
+
+fn read(answer: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<Value, Trouble> {
+    let mut answer = answer.map_err(|_| Trouble::silent())?;
     let good = answer.status().is_success();
     let text = answer.body_mut().with_config().limit(ANSWER_MAX).read_to_string();
     let text = Zeroizing::new(text.unwrap_or_default());
@@ -295,17 +357,25 @@ fn post(agent: &Agent, path: &str, token: Option<&str>, body: &Value) -> Result<
     if good {
         return Ok(said);
     }
-    let why = said["why"].as_str().unwrap_or_default();
-    let field = match why {
+    let word = said["why"].as_str().unwrap_or_default();
+    let field = match word {
         "no-match" | "password-length" | "password-common" => Some(Field::Password),
         "wrong-code" => Some(Field::Code),
         "not-an-address" => Some(Field::Email),
         "username-taken" | "username-rule" => Some(Field::User),
         _ => None,
     };
-    let over = matches!(why, "signed-out" | "start-again");
-    let why = told(why, said["error"].as_str().unwrap_or_default());
-    Err(Trouble { why, field, over, code: false })
+    let over = matches!(word, "signed-out" | "start-again");
+    let why = told(word, said["error"].as_str().unwrap_or_default());
+    let (banned, word) = (word == "banned", word.to_owned());
+    Err(Trouble { field, over, banned, word, ..Trouble::plain(why) })
+}
+
+/// The addresses of the servers that banned the Network account `user`.
+fn banned_on(agent: &Agent, user: &str) -> Option<Vec<String>> {
+    let said = get(agent, "/v1/account/bans", &token(user)?).ok()?;
+    let servers = said["servers"].as_array()?.iter();
+    Some(servers.filter_map(|one| one.as_str().map(str::to_owned)).collect())
 }
 
 /// The word `name` of an answer.
@@ -317,22 +387,23 @@ fn signed(said: &Value) -> Result<Reply, Trouble> {
     Ok(Reply::SignedIn(Zeroizing::new(word(said, "token")?), word(said, "username")?))
 }
 
-/// A pass for the server that is open, by the address that the launcher speaks to.
+/// A pass for the server that is open, by the address that the launcher speaks to: to `play` there,
+/// or for the account page.
 fn pass(
     agent: &Agent,
     info: &ServerInfo,
     user: Option<&str>,
+    play: bool,
 ) -> Result<Zeroizing<String>, Trouble> {
     if !is_taken(info) {
         return Err(Trouble::plain(t!("network.not_taken")));
     }
-    let ended = || Trouble { over: true, ..Trouble::plain(t!("network.signed_out")) };
     let missing = || {
         let unread = site().zip(user).and_then(|(site, user)| kept::unread(site, &entry(user)));
-        unread.map_or_else(ended, Trouble::plain)
+        unread.map_or_else(Trouble::signed_out, Trouble::plain)
     };
     let token = user.and_then(token).ok_or_else(missing)?;
-    let body = json!({ "address": info.login.trim_end_matches('/') });
+    let body = json!({ "address": info.login.trim_end_matches('/'), "play": play });
     let said = post(agent, "/v1/passes", Some(&token), &body)?;
     word(&said, "pass").map(Zeroizing::new)
 }
@@ -343,23 +414,35 @@ pub fn proof(
     info: &ServerInfo,
     user: Option<&str>,
 ) -> Result<(Zeroizing<String>, Zeroizing<String>), String> {
-    let pass = pass(agent, info, user).map_err(|trouble| trouble.why)?;
+    let pass = pass(agent, info, user, false).map_err(|trouble| trouble.why)?;
     let password = Zeroizing::new(format!("{PASS}{}", *pass));
     Ok((pass, password))
 }
 
+/// Who goes in to the server.
+enum Whom {
+    /// The character with this login name, or the player's first one.
+    Character(Option<String>),
+    Another,
+}
+
 /// Signs in to the server with the Network account.
-pub fn enter(agent: &Agent, info: &ServerInfo, user: &str) -> Result<SignedIn, Entry> {
-    let pass = pass(agent, info, Some(user)).map_err(|trouble| match trouble.over {
-        true => Entry::SignedOut(trouble),
-        false => Entry::Refused(Refused::Failed(trouble.why)),
+fn enter(agent: &Agent, info: &ServerInfo, user: &str, whom: &Whom) -> Result<SignedIn, Entry> {
+    let pass = pass(agent, info, Some(user), true).map_err(|trouble| match trouble {
+        trouble if trouble.over => Entry::SignedOut(trouble),
+        trouble if trouble.banned => Entry::Refused(Refused::Banned(trouble.why)),
+        trouble => Entry::Refused(Refused::Failed(trouble.why)),
     })?;
-    let form = [("pass", pass.as_str())];
+    let mut form = vec![("pass", pass.as_str())];
+    match whom {
+        Whom::Character(name) => form.extend(name.as_deref().map(|name| ("character", name))),
+        Whom::Another => form.push(("new", "1")),
+    }
     match play::ask_network(agent, info, "network", &form) {
         Ok(play::Entered::In(signed)) => Ok(marked(signed)),
-        Ok(play::Entered::New { claim, new }) => {
+        Ok(play::Entered::New { claim, new, names }) => {
             let new = new.map(|new| new == "invite");
-            Err(Entry::New { claim, new })
+            Err(Entry::New { claim, new, names })
         }
         Err(refused) => Err(Entry::Refused(refused)),
     }
@@ -372,8 +455,11 @@ fn marked(signed: SignedIn) -> SignedIn {
 fn refused(refused: Refused) -> Trouble {
     match refused {
         Refused::Code { wrong, why, .. } => {
-            Trouble { why, field: wrong.then_some(Field::Code), over: false, code: true }
+            let field = wrong.then_some(Field::Code);
+            Trouble { field, code: true, ..Trouble::plain(why) }
         }
+        Refused::Banned(why) => Trouble { banned: true, ..Trouble::plain(why) },
+        Refused::Name(why) => Trouble { field: Some(Field::Name), ..Trouble::plain(why) },
         Refused::Told(why) | Refused::Ended(why) | Refused::Failed(why) => Trouble::plain(why),
     }
 }
@@ -415,7 +501,7 @@ fn join(
     };
     let over = what == "join/code" && field != Some(Field::Code);
     let why = look::short(said["error"].as_str().unwrap_or_default(), 300);
-    Err(Trouble { why, field, over, code: false })
+    Err(Trouble { field, over, ..Trouble::plain(why) })
 }
 
 /// The language that a server answers in.
@@ -440,21 +526,40 @@ impl Page {
                 all.extend(invite_only.then_some(Field::Invite));
                 all
             }
-            Some(Step::Choose) if self.new == Some(true) => vec![Field::Invite],
+            Some(Step::Choose) if self.new.is_some() => {
+                let name = self.names.then_some(Field::Name);
+                let invite = (self.new == Some(true)).then_some(Field::Invite);
+                name.into_iter().chain(invite).collect()
+            }
             Some(Step::Own) if self.asks_code => vec![Field::Code],
             Some(Step::Own) => vec![Field::Login, Field::Password],
-            Some(Step::Account | Step::Choose | Step::Waits) | None => Vec::new(),
+            Some(Step::Account | Step::Choose | Step::Waits | Step::Banned) | None => Vec::new(),
         }
     }
 
     fn is_full(&self, invite_only: bool) -> bool {
-        self.fields(invite_only).iter().all(|field| !self.text(*field).trim().is_empty())
+        let named = !matches!(self.free, Some(Free::No { .. }));
+        named && self.fields(invite_only).iter().all(|field| !self.text(*field).trim().is_empty())
+    }
+
+    /// Asks about the name once its typing rests.
+    fn rest(&mut self) -> Task<app::Message> {
+        self.typings += 1;
+        self.free = (!self.text(Field::Name).trim().is_empty()).then_some(Free::Asking);
+        if self.trouble.as_ref().is_some_and(|trouble| trouble.field == Some(Field::Name)) {
+            self.trouble = None;
+        }
+        let typings = self.typings;
+        work(move || {
+            std::thread::sleep(REST);
+            send(Message::Rested(typings))
+        })
     }
 
     fn close(&mut self) {
-        let asked = self.asked + 1;
+        let (asked, typings) = (self.asked + 1, self.typings + 1);
         *self = Self::default();
-        self.asked = asked;
+        (self.asked, self.typings) = (asked, typings);
     }
 
     fn go(&mut self, step: Step) -> Task<app::Message> {
@@ -534,7 +639,7 @@ impl Page {
                 Some(info) => self.submit_to(step, agent, info.clone()),
                 None => Task::none(),
             },
-            Step::Account | Step::Waits => Task::none(),
+            Step::Account | Step::Waits | Step::Banned => Task::none(),
         }
     }
 
@@ -573,7 +678,7 @@ impl Page {
                 connect(&agent, &info, &form)
             }),
             _ => self.ask(move || {
-                let form = [("claim", claim.as_str()), ("code", &invite)];
+                let form = [("claim", claim.as_str()), ("name", &name), ("code", &invite)];
                 match play::ask_network(&agent, &info, "network/new", &form) {
                     Ok(play::Entered::In(signed)) => Ok(Reply::In(Box::new(marked(signed)))),
                     Ok(play::Entered::New { .. }) => Err(Trouble::silent()),
@@ -603,6 +708,9 @@ impl Launcher {
     }
 
     pub fn network_page(&mut self, message: Message) -> Task<app::Message> {
+        if matches!(message, Message::Open(_) | Message::Another | Message::WhyBanned) {
+            self.menu = false;
+        }
         match message {
             Message::Open(step) => {
                 if self.network.step.is_none() {
@@ -618,7 +726,37 @@ impl Launcher {
             Message::Typed(field, typed) => {
                 self.network.typed[field as usize].zeroize();
                 self.network.typed[field as usize] = typed;
+                if field == Field::Name && self.network.step == Some(Step::Choose) {
+                    return self.network.rest();
+                }
                 Task::none()
+            }
+            Message::Rested(typings) if typings == self.network.typings => {
+                let name = self.network.text(Field::Name).trim().to_owned();
+                let Some(info) = self.info.clone().filter(|_| !name.is_empty()) else {
+                    return Task::none();
+                };
+                let (agent, claim) = (self.agent.clone(), self.network.claim.clone());
+                work(move || {
+                    send(Message::Free(typings, play::is_free(&agent, &info, &claim, &name)))
+                })
+            }
+            Message::Rested(_) => Task::none(),
+            Message::Free(typings, said) => {
+                if typings == self.network.typings {
+                    // Without an answer the button asks again anyway.
+                    self.network.free = said.map(|Named { why, others }| match why {
+                        Some(why) => Free::No { why, others },
+                        None => Free::Yes,
+                    });
+                }
+                Task::none()
+            }
+            Message::Take(name) => {
+                self.network.typed[Field::Name as usize] = name;
+                self.network.typings += 1;
+                (self.network.free, self.network.trouble) = (Some(Free::Yes), None);
+                operation::focus(Field::Name.id())
             }
             Message::Show(shown) => {
                 self.network.shown = shown;
@@ -650,19 +788,24 @@ impl Launcher {
             Message::Entered(server, answer) => {
                 self.signing_in = false;
                 let of = self.resuming.take();
+                let another = std::mem::take(&mut self.making);
                 if self.server.as_ref() != Some(&server) {
                     return Task::none();
                 }
-                // The Network account now plays as somebody else here, or as nobody yet.
-                let now = match &answer {
-                    Ok(signed) => Some(Some(&signed.name)),
-                    Err(Entry::New { .. }) => Some(None),
-                    Err(Entry::Refused(_) | Entry::SignedOut(_)) => None,
-                };
-                if let (Some(of), Some(now)) = (&of, now)
-                    && now != Some(of)
-                {
-                    self.forget(of);
+                let user = self.entering.clone();
+                match &answer {
+                    // The Network account now plays as somebody else here.
+                    Ok(signed) if of.as_ref().is_some_and(|of| *of != signed.name) => {
+                        of.iter().for_each(|of| self.forget(of));
+                    }
+                    // It has nobody here.
+                    Err(Entry::New { .. }) if !another => {
+                        of.iter().for_each(|of| self.forget(of));
+                        user.iter().for_each(|user| self.forget_characters_of(user, &[]));
+                    }
+                    // The refusal is shown with the name it is about.
+                    Err(Entry::Refused(Refused::Ended(_))) => self.resuming = of,
+                    _ => {}
                 }
                 match answer {
                     Ok(signed) => self.sign_in_answered(Ok(signed)),
@@ -675,14 +818,51 @@ impl Launcher {
                         self.network.trouble = Some(Trouble { over: false, ..trouble });
                         task
                     }
-                    Err(Entry::New { claim, new }) => {
+                    Err(Entry::New { claim, new, names }) => {
                         self.network.close();
                         (self.network.claim, self.network.new) = (claim, new);
+                        self.network.names = names;
+                        self.network.another = another;
                         self.network.go(Step::Choose)
                     }
                 }
             }
+            Message::Another => {
+                let user = self.may_make().map(str::to_owned);
+                let Some(user) = user.filter(|_| !self.signing_in) else {
+                    return Task::none();
+                };
+                // One without a character on this PC may have some on the server, which come first.
+                self.making = self.chosen_network() != Some(user.as_str());
+                self.then_play = false;
+                self.enter_network(Some(user))
+            }
+            Message::Bans(user, servers) => {
+                // Without an answer it stays as it was.
+                let Some(servers) = servers else { return Task::none() };
+                let here = self.info.as_ref().map(|info| info.login.trim_end_matches('/'));
+                let banned = here.zip(Some(servers)).is_some_and(|(here, servers)| {
+                    servers.iter().any(|one| one.trim_end_matches('/') == here)
+                });
+                if !self.set_banned(&user, banned) || self.plays_with() != Some(user.as_str()) {
+                    return Task::none();
+                }
+                let covered = self.network.step.is_some() || self.settings_open || self.bug.open;
+                if covered || self.signing_in { Task::none() } else { self.tell_ban(user) }
+            }
+            Message::Reached(server, all) => {
+                let all = all.into_iter();
+                self.reached.extend(all.map(|one| ((server.clone(), one.name), one.reached)));
+                Task::none()
+            }
+            Message::WhyBanned => match self.plays_with().filter(|user| self.bans(user)) {
+                Some(user) => self.tell_ban(user.to_owned()),
+                None => Task::none(),
+            },
             Message::SignOut(user) => {
+                if self.account.own.is_bound() {
+                    return Task::none();
+                }
                 if let Some(token) = token(&user) {
                     let agent = self.agent.clone();
                     std::thread::spawn(move || {
@@ -707,27 +887,186 @@ impl Launcher {
         }
     }
 
+    /// The sign-in of the Network account `user` has ended: forgets it and asks for a new one.
+    /// `said` tells why: the player wanted it, or the trouble.
+    pub fn network_ended(
+        &mut self,
+        user: &str,
+        said: Result<&'static str, String>,
+    ) -> Task<app::Message> {
+        let gone = self.drop_network(user);
+        let task = self.network_page(Message::Open(Step::SignIn));
+        match gone.and(said) {
+            Ok(said) => self.network.said = Some(said),
+            Err(why) => self.network.trouble = Some(Trouble::plain(why)),
+        }
+        task
+    }
+
     /// Forgets the sign-in of the Network account `user` and the accounts that it plays.
     fn drop_network(&mut self, user: &str) -> Result<(), String> {
+        let of = self.account.of.as_deref();
+        if of.is_some_and(|of| self.characters_of(user).contains(&of)) {
+            self.account.leave(&self.agent, self.info.as_ref());
+        }
+        self.account.own.forget(user);
         let all = self.settings.accounts.clone();
         for account in all.iter().filter(|one| one.with.as_deref() == Some(user)) {
             let _ = kept::forget(&account.server, &account.name);
             self.settings.drop_account(&account.server, &account.name);
         }
         self.settings.networks.retain(|one| one != user);
+        self.revealed.remove(user);
         self.save();
         site().map_or(Ok(()), |site| kept::forget(site, &entry(user)))
     }
 
-    /// Notes that `user` plays `name` on `server`, and nobody else there.
-    pub fn plays_now(&mut self, server: &str, name: &str, user: Option<&str>) {
+    /// The login names that the Network account `user` plays on the open server.
+    pub fn characters_of(&self, user: &str) -> Vec<&str> {
+        let all = self.settings.accounts.iter();
+        let theirs = all.filter(|one| Some(&one.server) == self.server.as_ref());
+        let theirs = theirs.filter(|one| one.with.as_deref() == Some(user));
+        theirs.map(|one| one.name.as_str()).collect()
+    }
+
+    fn forget_characters_of(&mut self, user: &str, but: &[&str]) {
+        let theirs = self.characters_of(user).into_iter();
+        let gone: Vec<String> =
+            theirs.filter(|one| !but.contains(one)).map(str::to_owned).collect();
+        gone.iter().for_each(|one| self.forget(one));
+    }
+
+    /// Notes that `user` plays `name` on `server`, and there only the `characters` that it named. A
+    /// server that names none has one for each player.
+    pub fn plays_now(
+        &mut self,
+        server: &str,
+        name: &str,
+        user: Option<&str>,
+        characters: Option<&[Character]>,
+    ) {
         self.settings.set_with(server, name, user);
-        let all = self.settings.accounts.clone();
-        for one in all.iter().filter(|one| one.server == server && one.name != name) {
-            if user.is_some() && one.with.as_deref() == user {
-                self.forget(&one.name);
+        let Some(user) = user else { return };
+        let characters = characters.unwrap_or_default();
+        let but: Vec<&str> = characters.iter().map(|one| one.name.as_str()).chain([name]).collect();
+        self.forget_characters_of(user, &but);
+        for one in characters {
+            if !is_marked(server, &one.name)
+                && let Err(why) = kept::save(server, &one.name, MARK)
+            {
+                self.trouble = Some((app::Place::Files, why));
+                continue;
             }
+            self.settings.add_account(server, &one.name);
+            self.settings.set_network(server, &one.name, true);
+            self.settings.set_with(server, &one.name, Some(user));
+            self.settings.set_shown(server, &one.name, one.shown.clone());
         }
+    }
+
+    /// The Network account that the main button plays with.
+    fn plays_with(&self) -> Option<&str> {
+        if let Some(user) = self.chosen_network() {
+            return Some(user);
+        }
+        self.settings.network_of(self.server.as_deref()?, self.chosen()?)
+    }
+
+    /// How many characters the Network account `user` has here and how many it may have, when the
+    /// server lets it have several.
+    pub fn characters(&self, user: &str) -> Option<(usize, usize)> {
+        let most = self.info.as_ref().filter(|info| is_taken(info))?.characters?;
+        (most > 1).then(|| (self.characters_of(user).len(), most as usize))
+    }
+
+    /// The Network account that may have another character here, or its first one.
+    pub fn may_make(&self) -> Option<&str> {
+        let user = self.plays_with().filter(|user| !self.bans(user))?;
+        let first = self.chosen_network() == Some(user);
+        let room = || self.characters(user).is_some_and(|(number, most)| number < most);
+        (first || room()).then_some(user)
+    }
+
+    /// Notes whether the open server banned the Network account `user`. True when that is news.
+    fn set_banned(&mut self, user: &str, banned: bool) -> bool {
+        let Some(server) = self.server.clone() else { return false };
+        let of = (server, user.to_owned());
+        if banned {
+            return self.banned.insert(of);
+        }
+        self.told.remove(&of);
+        self.banned.remove(&of);
+        false
+    }
+
+    /// The open server refused the Network account that goes in to it: it is banned there.
+    pub fn is_banned_now(&mut self) -> Task<app::Message> {
+        let Some(user) = self.entering.take() else { return Task::none() };
+        self.set_banned(&user, true);
+        self.tell_ban(user)
+    }
+
+    /// Opens the window about the ban of `user`, and asks the server for what it says of it.
+    fn tell_ban(&mut self, user: String) -> Task<app::Message> {
+        let Some(info) = self.info.clone() else { return Task::none() };
+        self.network.close();
+        let opened = self.network.go(Step::Banned);
+        self.entering = Some(user.clone());
+        let agent = self.agent.clone();
+        let asked = self.network.ask(move || {
+            let pass = pass(&agent, &info, Some(&user), false).ok();
+            Ok(Reply::Ban(pass.and_then(|pass| play::ban(&agent, &info, &pass))))
+        });
+        Task::batch([opened, asked])
+    }
+
+    /// Whether the open server banned the Network account `user`.
+    pub fn bans(&self, user: &str) -> bool {
+        let server = self.server.clone().unwrap_or_default();
+        self.knows_network() && self.banned.contains(&(server, user.to_owned()))
+    }
+
+    /// Whether the open server banned the Network account that would play.
+    pub fn is_banned(&self) -> bool {
+        self.plays_with().is_some_and(|user| self.bans(user))
+    }
+
+    /// What the open server said of that ban, once it was asked.
+    pub fn ban_here(&self) -> Option<&play::Ban> {
+        let of = (self.server.clone()?, self.plays_with()?.to_owned());
+        self.told.get(&of)
+    }
+
+    /// Asks the Network whether the open server banned anybody who is signed in here.
+    pub fn ask_bans(&self) -> Task<app::Message> {
+        if !self.knows_network() {
+            return Task::none();
+        }
+        Task::batch(self.settings.networks.iter().map(|user| {
+            let (agent, user) = (self.agent.clone(), user.clone());
+            work(move || {
+                let servers = banned_on(&agent, &user);
+                send(Message::Bans(user, servers))
+            })
+        }))
+    }
+
+    /// Asks the open server what the characters here have reached, where the window shows it.
+    pub fn ask_reached(&self) -> Task<app::Message> {
+        let shown = self.settings.layout == Layout::Side && self.settings.stats;
+        let (Some(server), Some(info)) = (&self.server, &self.info) else { return Task::none() };
+        if !shown || !self.knows_network() {
+            return Task::none();
+        }
+        Task::batch(self.networks_here().into_iter().map(|user| {
+            let (agent, info, server) = (self.agent.clone(), info.clone(), server.clone());
+            let user = user.to_owned();
+            work(move || {
+                let pass = pass(&agent, &info, Some(&user), false).ok();
+                let all = pass.map(|pass| play::characters(&agent, &info, &pass));
+                send(Message::Reached(server, all.unwrap_or_default()))
+            })
+        }))
     }
 
     /// Goes in to the server as the Network account `user`, or asks for one.
@@ -739,16 +1078,24 @@ impl Launcher {
             return Task::none();
         }
         if !is_taken(&info) {
-            self.then_play = false;
+            (self.then_play, self.making) = (false, false);
             return self.fail(app::Place::SignIn, t!("network.another_one").into());
         }
         let Some(user) = user else {
+            self.making = false;
             return self.network_page(Message::Open(Step::SignIn));
+        };
+        let whom = match self.making {
+            true => Whom::Another,
+            false => Whom::Character(self.resuming.clone()),
         };
         self.entering = Some(user.clone());
         (self.signing_in, self.trouble) = (true, None);
         let agent = self.agent.clone();
-        work(move || send(Message::Entered(server, enter(&agent, &info, &user).map(Box::new))))
+        work(move || {
+            let entered = enter(&agent, &info, &user, &whom).map(Box::new);
+            send(Message::Entered(server, entered))
+        })
     }
 
     fn network_goes_on(&mut self, reply: Reply) -> Task<app::Message> {
@@ -769,12 +1116,13 @@ impl Launcher {
                     self.settings.networks.push(username.clone());
                 }
                 self.save();
+                let bans = self.ask_bans();
                 let goes_on = self.then_play || !self.servers.open;
                 if self.knows_network() && goes_on {
                     self.network.close();
-                    return self.enter_network(Some(username));
+                    return Task::batch([bans, self.enter_network(Some(username))]);
                 }
-                self.network.go(Step::Account)
+                Task::batch([bans, self.network.go(Step::Account)])
             }
             Reply::Changed => {
                 let task = self.network.go(Step::SignIn);
@@ -792,6 +1140,21 @@ impl Launcher {
                 self.network.close();
                 self.sign_in()
             }
+            Reply::Ban(Some(ban)) if !ban.banned => {
+                if let Some(user) = self.entering.take() {
+                    self.set_banned(&user, false);
+                }
+                self.network.close();
+                Task::none()
+            }
+            Reply::Ban(ban) => {
+                if let (Some(server), Some(user), Some(ban)) = (&self.server, &self.entering, &ban)
+                {
+                    self.told.insert((server.clone(), user.clone()), ban.clone());
+                }
+                self.network.ban = ban;
+                Task::none()
+            }
             Reply::In(signed) => {
                 self.network.close();
                 self.sign_in_answered(Ok(signed))
@@ -800,6 +1163,9 @@ impl Launcher {
     }
 
     fn network_stops(&mut self, trouble: Trouble) -> Task<app::Message> {
+        if trouble.banned {
+            return self.is_banned_now();
+        }
         let back = match self.network.step {
             Some(Step::JoinCode) => Some(Step::Join),
             Some(Step::ForgotCode) => Some(Step::Forgot),
@@ -880,10 +1246,37 @@ fn field(page: &Page, step: Step, field: Field) -> Part<'_> {
         .font(look::font())
         .width(Length::Fill);
     let trouble = page.trouble.as_ref().filter(|trouble| trouble.field == Some(field));
+    let wrong = trouble.is_some();
     column![words(labelled(field, step), 13.0, look::INK_2), input]
         .push(trouble.map(|trouble| words(trouble.why.as_str(), 14.0, look::BAD)))
+        .push((field == Field::Name && step == Step::Choose).then(|| about_name(page, wrong)))
         .spacing(3)
         .into()
+}
+
+/// What the name is for, and whether it is free.
+fn about_name(page: &Page, wrong: bool) -> Part<'_> {
+    let said = match &page.free {
+        _ if wrong => None,
+        Some(Free::Asking) => {
+            Some(words(t!("account_view.looking_whether_it_is_free"), 14.0, look::INK_2))
+        }
+        Some(Free::Yes) => Some(words(t!("account_view.that_name_is_free"), 14.0, look::INK)),
+        Some(Free::No { why, .. }) => Some(words(why.as_str(), 14.0, look::BAD)),
+        None => Some(words(t!("account_view.name_rule"), 14.0, look::INK_2)),
+    };
+    let others = match &page.free {
+        Some(Free::No { others, .. }) if !others.is_empty() => {
+            let others = others.iter();
+            let others =
+                others.map(|other| link(other.as_str(), send(Message::Take(other.clone()))));
+            let free = row![words(t!("account_view.these_are_free"), 14.0, look::INK_2)];
+            Some(free.extend(others).spacing(14).align_y(Alignment::Center).wrap())
+        }
+        _ => None,
+    };
+    let about = words(t!("network.about_the_name"), 14.0, look::INK);
+    column![].push(said).push(others).push(about).spacing(6).into()
 }
 
 pub fn view(app: &Launcher, step: Step) -> Part<'_> {
@@ -934,16 +1327,22 @@ pub fn view(app: &Launcher, step: Step) -> Part<'_> {
         Step::Waits => {
             (t!("network.account_on", name), t!("network.an_admin_lets_you_in").to_owned(), "")
         }
+        Step::Choose if page.another => (
+            t!("network.new_character").to_owned(),
+            t!("network.about_another", name),
+            t!("network.create_it"),
+        ),
         Step::Choose => (
             t!("network.new_on", name),
             t!("network.about_choosing").to_owned(),
-            t!("network.start_new_here"),
+            t!("network.create_it"),
         ),
         Step::Own => (
             t!("network.account_you_have", name),
             t!("network.about_connecting").to_owned(),
             t!("network.use_this_account"),
         ),
+        Step::Banned => (t!("network.banned_on", name), String::new(), ""),
         Step::Account => {
             (t!("network.title").to_owned(), t!("network.one_account_for_many").to_owned(), "")
         }
@@ -959,20 +1358,15 @@ pub fn view(app: &Launcher, step: Step) -> Part<'_> {
     let fields = page.fields(invite_only);
     let shows = fields.contains(&Field::Password);
     let mut form = Column::new().spacing(10);
-    if step == Step::Choose {
-        let own = app.own_accounts().into_iter().map(|name| {
-            let label = t!("network.use_account", name = app.label(name));
-            plain(label, (!page.working).then(|| send(Message::Use(name.to_owned()))))
-        });
-        let other = link(t!("network.i_have_one_here"), send(Message::Open(Step::Own)));
-        form = form.extend(own).push(other);
-    }
     if step == Step::Account {
         form = form.extend(app.settings.networks.iter().map(|user| {
             let name = container(strong(hidden(user), 16.0)).width(Length::Fill).clip(true);
             let out = link(t!("view.sign_out"), send(Message::SignOut(user.clone())));
             row![name, out].spacing(10).align_y(Alignment::Center).into()
         }));
+    }
+    if step == Step::Banned {
+        form = form.push(about_ban(page));
     }
     form = form.extend(fields.into_iter().map(|one| field(page, step, one)));
     let tick = shows.then(|| {
@@ -988,7 +1382,7 @@ pub fn view(app: &Launcher, step: Step) -> Part<'_> {
     let may = !page.working && page.is_full(invite_only);
     let label = if page.working { t!("account_view.working") } else { does };
     let go = match step {
-        Step::Account | Step::Waits => None,
+        Step::Account | Step::Waits | Step::Banned => None,
         Step::Choose if page.new.is_none() => None,
         _ => Some(plain(label, may.then(|| send(Message::Send)))),
     };
@@ -1003,6 +1397,14 @@ pub fn view(app: &Launcher, step: Step) -> Part<'_> {
         Step::ForgotCode => foot.push(to(t!("view.back"), Step::Forgot)),
         Step::ServerCode => foot.push(to(t!("view.back"), Step::Server)),
         Step::Own => foot.push(to(t!("view.back"), Step::Choose)),
+        Step::Choose => {
+            let own = app.own_accounts().into_iter().map(|name| {
+                let label = t!("network.use_account", name = app.label(name));
+                plain(label, (!page.working).then(|| send(Message::Use(name.to_owned()))))
+            });
+            let press = (!page.working).then(|| send(Message::Open(Step::Own)));
+            foot.extend(own).push(plain(t!("network.i_have_one_here"), press)).spacing(10)
+        }
         Step::Account if !app.settings.networks.is_empty() => foot
             .push(plain(t!("network.manage"), Some(send(Message::Site))))
             .push(to(t!("view.add_an_account"), Step::SignIn)),
@@ -1025,6 +1427,28 @@ pub fn view(app: &Launcher, step: Step) -> Part<'_> {
     opaque(mouse_area(center(opaque(card)).padding(16).style(dim)))
 }
 
+/// Why the player is banned and for how long, as far as the server says.
+fn about_ban(page: &Page) -> Part<'_> {
+    if page.working {
+        return words(t!("view.asking_the_server"), 15.0, look::INK_2).into();
+    }
+    let fact = |label, said: String| {
+        column![words(label, 13.0, look::INK_2), words(said, 16.0, look::INK)].spacing(3)
+    };
+    let told = page.ban.as_ref().and_then(|ban| ban.told.as_deref());
+    let told = told.map(str::trim).filter(|told| !told.is_empty());
+    let told = told.map_or_else(|| t!("network.no_reason").into(), |told| look::short(told, 500));
+    let lasts = page.ban.as_ref().map(|ban| match crate::home::date(ban.ends.as_ref()) {
+        Some(date) => t!("network.ban_until", date),
+        None => t!("network.ban_for_good").to_owned(),
+    });
+    column![fact(t!("network.ban_reason"), told)]
+        .push(lasts.map(|lasts| fact(t!("network.ban_lasts"), lasts)))
+        .push(words(t!("network.about_bans"), 14.0, look::INK_2))
+        .spacing(14)
+        .into()
+}
+
 /// A username that nobody can read off a stream: `an***`.
 pub fn hidden(name: &str) -> String {
     let first: String = name.chars().take(2).collect();
@@ -1036,7 +1460,7 @@ pub mod tests {
     use super::*;
     use crate::app::tests::{press, ready};
 
-    fn joining(own: &std::path::Path) -> Launcher {
+    pub fn joining(own: &std::path::Path) -> Launcher {
         let mut launcher = ready(own);
         // The tests run at once and share what Windows keeps.
         let folder = own.file_name().unwrap().to_string_lossy().replace('.', "");
@@ -1090,12 +1514,12 @@ pub mod tests {
         let _ = launcher.update(send(Message::Close));
         press(&mut launcher, "", "network-offer-in.png");
         let server = launcher.server.clone().unwrap();
-        let new = Entry::New { claim: "c".into(), new: Some(true) };
+        let new = Entry::New { claim: "c".into(), new: Some(true), names: false };
         launcher.signing_in = true;
         let _ = launcher.update(send(Message::Entered(server.clone(), Err(new))));
         assert_eq!(launcher.network.step, Some(Step::Choose));
         assert!(!launcher.network.is_full(false), "it takes an invite");
-        press(&mut launcher, "I have an account here", "network-choose.png");
+        press(&mut launcher, "Link an existing account", "network-choose.png");
         typed(&mut launcher, Field::Login, "anna");
         typed(&mut launcher, Field::Password, "old horse 1");
         press(&mut launcher, "Use this account", "network-own.png");
@@ -1196,7 +1620,16 @@ pub mod tests {
         launcher.settings.networks = vec!["first".into()];
         assert!(!launcher.offers_network() && launcher.accounts().is_empty());
         assert_eq!(launcher.chosen_network(), Some("first"));
-        press(&mut launcher, "", "networks-1.png");
+        looks(&mut launcher, "networks-first");
+        press(&mut launcher, "Create or link a character", "networks-1.png");
+        assert!(launcher.signing_in && !launcher.making && !launcher.then_play);
+        let new = Entry::New { claim: "c".into(), new: Some(false), names: false };
+        let _ = launcher.update(send(Message::Entered(server.clone(), Err(new))));
+        assert_eq!((launcher.network.step, launcher.network.another), (Some(Step::Choose), false));
+        looks(&mut launcher, "networks-choose");
+        press(&mut launcher, "Link an existing account", "networks-link.png");
+        assert_eq!(launcher.network.step, Some(Step::Own));
+        launcher.network.close();
         let _ = launcher.update(app::Message::Main);
         assert!(launcher.signing_in && launcher.then_play);
         assert_eq!(launcher.entering.as_deref(), Some("first"));
@@ -1205,11 +1638,11 @@ pub mod tests {
         let _ = launcher.update(send(Message::Entered(server.clone(), one)));
         assert_eq!((launcher.accounts(), launcher.new_networks().len()), (vec!["nw_a"], 0));
 
-        press(&mut launcher, "Add an account", "networks-add.png");
+        press(&mut launcher, "Another Network account", "networks-add.png");
         assert_eq!(launcher.network.step, Some(Step::SignIn));
         launcher.network.close();
         launcher.settings.networks.push("second".into());
-        press(&mut launcher, "se***", "networks-2-new.png");
+        press(&mut launcher, "No character on this PC yet", "networks-2-new.png");
         assert_eq!(launcher.chosen_network(), Some("second"));
         press(&mut launcher, "", "networks-2-picked.png");
         let _ = launcher.update(app::Message::Main);
@@ -1225,13 +1658,234 @@ pub mod tests {
         assert_eq!(launcher.resuming.as_deref(), Some("nw_a"));
         (launcher.signing_in, launcher.then_play, launcher.resuming) = (false, false, None);
 
-        let _ = launcher.update(app::Message::SignOut("nw_a".into()));
+        let _ = launcher.update(send(Message::SignOut("first".into())));
         assert_eq!((launcher.accounts(), launcher.network.step), (vec!["nw_b"], None));
         assert_eq!(launcher.settings.networks, ["second"]);
-        let _ = launcher.update(app::Message::SignOut("nw_b".into()));
+        let _ = launcher.update(send(Message::SignOut("second".into())));
         assert!(launcher.offers_network());
         press(&mut launcher, "Create a Network account", "networks-out.png");
         assert_eq!(launcher.network.step, Some(Step::Join));
+    }
+
+    fn with(name: &str, all: &[(&str, Option<&str>)]) -> Result<Box<SignedIn>, Entry> {
+        let shown = all.iter().find(|one| one.0 == name).and_then(|one| one.1);
+        let characters = all.iter().map(|(name, shown)| Character {
+            name: (*name).to_owned(),
+            shown: shown.map(str::to_owned),
+        });
+        Ok(Box::new(SignedIn { characters: Some(characters.collect()), ..signed(name, shown) }))
+    }
+
+    fn looks(launcher: &mut Launcher, name: &str) {
+        keys::tests::each_look(|shade, size, look| {
+            let _ = launcher.update(app::Message::Shade(shade));
+            let theme = launcher.theme.clone();
+            let mut window = keys::tests::Window::new(crate::view::view(launcher), size);
+            window.save(&theme, &format!("{name}-{look}"));
+        });
+    }
+
+    #[test]
+    fn one_network_account_has_several_characters() {
+        let own = tempfile::tempdir().unwrap();
+        let mut launcher = joining(own.path());
+        let server = launcher.server.clone().unwrap();
+        launcher.settings.networks = vec!["first".into()];
+        launcher.entering = Some("first".into());
+        let anna = ("nw_c1", Some("Anna"));
+        let one = with("nw_c1", &[anna]);
+        let _ = launcher.update(send(Message::Entered(server.clone(), one)));
+        assert_eq!(launcher.characters("first"), None, "this server has one for each player");
+        launcher.info.as_mut().unwrap().characters = Some(2);
+        press(&mut launcher, "Create new character", "characters-1.png");
+        assert!(launcher.signing_in && launcher.making && !launcher.then_play);
+        launcher.signing_in = false;
+        looks(&mut launcher, "characters");
+        launcher.signing_in = true;
+
+        let new = || Entry::New { claim: "c".into(), new: Some(false), names: false };
+        let _ = launcher.update(send(Message::Entered(server.clone(), Err(new()))));
+        assert_eq!(launcher.accounts(), ["nw_c1"], "the first one stays");
+        assert_eq!(launcher.network.step, Some(Step::Choose));
+        press(&mut launcher, "Create the character", "characters-new.png");
+        assert!(launcher.network.working);
+        launcher.network.working = false;
+        looks(&mut launcher, "characters-new");
+        let two = with("nw_c2", &[anna, ("nw_c2", None)]).ok().unwrap();
+        tell(&mut launcher, Ok(Reply::In(two)));
+        assert_eq!(launcher.accounts(), ["nw_c1", "nw_c2"]);
+        assert_eq!(launcher.chosen(), Some("nw_c2"));
+        assert!(is_marked(&server, "nw_c2"));
+        assert_eq!(launcher.characters("first"), Some((2, 2)));
+        assert_eq!(launcher.label("nw_c2"), "Character 2");
+        looks(&mut launcher, "characters-both");
+        press(&mut launcher, "Anna", "characters-2.png");
+        assert_eq!(launcher.may_make(), None, "two is the most");
+
+        // The list follows the server's: one was made on another PC, and one is gone.
+        let _ = launcher.update(app::Message::Main);
+        assert_eq!(launcher.resuming.as_deref(), Some("nw_c1"));
+        launcher.then_play = false;
+        let other = with("nw_c1", &[anna, ("nw_c3", Some("Cleo"))]);
+        let _ = launcher.update(send(Message::Entered(server.clone(), other)));
+        assert_eq!(launcher.accounts(), ["nw_c1", "nw_c3"]);
+        assert_eq!(launcher.label("nw_c3"), "Cleo");
+        assert!(!is_marked(&server, "nw_c2"));
+
+        launcher.resuming = Some("nw_c3".into());
+        let gone = Entry::Refused(Refused::Ended("It is not yours.".into()));
+        let _ = launcher.update(send(Message::Entered(server.clone(), Err(gone))));
+        assert_eq!(launcher.accounts(), ["nw_c1"]);
+        launcher.entering = Some("first".into());
+        launcher.resuming = Some("nw_c1".into());
+        let _ = launcher.update(send(Message::Entered(server.clone(), Err(new()))));
+        assert!(launcher.accounts().is_empty(), "nobody is left there");
+        assert!(!is_marked(&server, "nw_c1"));
+    }
+
+    #[test]
+    fn a_new_character_gets_its_name_here() {
+        let own = tempfile::tempdir().unwrap();
+        let mut launcher = joining(own.path());
+        let server = launcher.server.clone().unwrap();
+        launcher.settings.networks = vec!["first".into()];
+        launcher.entering = Some("first".into());
+        let new = Entry::New { claim: "c".into(), new: Some(false), names: true };
+        let _ = launcher.update(send(Message::Entered(server, Err(new))));
+        assert_eq!(launcher.network.fields(false), [Field::Name]);
+        assert!(!launcher.network.is_full(false));
+        looks(&mut launcher, "name-empty");
+        typed(&mut launcher, Field::Name, "Anna");
+        let asked = launcher.network.typings;
+        typed(&mut launcher, Field::Name, "Annab");
+        let taken = || {
+            let others = ["Annab_", "TheAnnab", "Annab7"].map(str::to_owned).into();
+            Some(Named { why: Some("That name is taken.".into()), others })
+        };
+        let _ = launcher.update(send(Message::Free(asked, taken())));
+        assert!(matches!(launcher.network.free, Some(Free::Asking)), "it is about another name");
+        let _ = launcher.update(send(Message::Free(asked + 1, taken())));
+        assert!(!launcher.network.is_full(false), "it is taken");
+        looks(&mut launcher, "name-taken");
+        press(&mut launcher, "TheAnnab", "name-other.png");
+        assert_eq!(launcher.network.text(Field::Name), "TheAnnab");
+        press(&mut launcher, "Create the character", "name-free.png");
+        assert!(launcher.network.working);
+        let trouble = refused(Refused::Name("That name is taken.".into()));
+        tell(&mut launcher, Err(trouble));
+        press(&mut launcher, "", "name-refused.png");
+        press(&mut launcher, "Link an existing account", "name-link.png");
+        assert_eq!(launcher.network.step, Some(Step::Own));
+    }
+
+    #[test]
+    fn one_network_account_plays_at_a_time() {
+        let own = tempfile::tempdir().unwrap();
+        let mut launcher = joining(own.path());
+        let server = launcher.server.clone().unwrap();
+        let info = launcher.info.as_mut().unwrap();
+        (info.characters, info.one_player_per_pc) = (Some(2), true);
+        launcher.settings.networks = vec!["first".into(), "second".into()];
+        let anna = [("nw_e1", Some("Anna")), ("nw_e2", Some("Berta")), ("nw_e3", Some("Cleo"))];
+        let dora = [("nw_f1", Some("Dora"))];
+        for (user, name, all) in [("second", "nw_f1", &dora[..]), ("first", "nw_e1", &anna)] {
+            launcher.entering = Some(user.into());
+            let _ = launcher.update(send(Message::Entered(server.clone(), with(name, all))));
+        }
+        // Who is picked for another account puts the first ones away.
+        for name in ["nw_e1", "nw_e2", "nw_f1"] {
+            let _ = launcher.update(app::Message::Together(name.into(), true));
+        }
+        assert_eq!(launcher.together(), ["nw_f1"]);
+
+        let play = |launcher: &mut Launcher, name: &str| {
+            launcher.signing_in = false;
+            let _ = launcher.update(app::Message::PlayBare(name.into()));
+            launcher.trouble.clone().map(|(_, why)| why)
+        };
+        launcher.games = vec![play::Game::running("nw_e1")];
+        let why = play(&mut launcher, "nw_f1").unwrap();
+        assert!(why.starts_with("Anna of your other Network account"), "{why}");
+        assert!(!launcher.signing_in);
+        press(&mut launcher, "", "apart.png");
+        looks(&mut launcher, "apart");
+        assert_eq!(play(&mut launcher, "nw_e2"), None);
+        assert!(launcher.signing_in, "one of the same account goes in");
+        launcher.games.push(play::Game::running("nw_e2"));
+        let why = play(&mut launcher, "nw_e3").unwrap();
+        assert!(why.starts_with("2 of your characters"), "{why}");
+
+        launcher.games.truncate(1);
+        launcher.info.as_mut().unwrap().one_player_per_pc = false;
+        assert_eq!(play(&mut launcher, "nw_f1"), None, "where the owner allows it");
+    }
+
+    #[test]
+    fn the_play_button_tells_of_a_ban() {
+        let own = tempfile::tempdir().unwrap();
+        let mut launcher = joining(own.path());
+        let server = launcher.server.clone().unwrap();
+        let login = launcher.info.as_ref().unwrap().login.clone();
+        launcher.info.as_mut().unwrap().characters = Some(6);
+        launcher.settings.networks = vec!["first".into(), "second".into()];
+        for (user, name, shown) in [("first", "nw_d1", "Dora"), ("second", "nw_d2", "Emil")] {
+            launcher.entering = Some(user.into());
+            let one = with(name, &[(name, Some(shown))]);
+            let _ = launcher.update(send(Message::Entered(server.clone(), one)));
+        }
+        assert_eq!(launcher.chosen(), Some("nw_d2"));
+        let bans = |servers: &[&str]| {
+            let servers = servers.iter().map(|one| (*one).to_owned()).collect();
+            send(Message::Bans("second".into(), Some(servers)))
+        };
+        let _ = launcher.update(bans(&["https://elsewhere.example.org"]));
+        assert!(!launcher.is_banned());
+        let _ = launcher.update(bans(&[&login]));
+        assert!(launcher.is_banned() && launcher.may_make().is_none());
+        assert_eq!(launcher.network.step, Some(Step::Banned), "it says so at once");
+        press(&mut launcher, "", "banned-asking.png");
+        let ban = |told: Option<&str>, ends: Option<&str>| {
+            let [told, ends] = [told, ends].map(|one| one.map(str::to_owned));
+            Ok(Reply::Ban(Some(play::Ban { banned: true, told, ends })))
+        };
+        let why = "Sold gems for money, after two warnings in the chat.";
+        tell(&mut launcher, ban(Some(why), Some("2027-01-07T12:00:00Z")));
+        looks(&mut launcher, "banned-why");
+        press(&mut launcher, "Close", "banned-why.png");
+        assert_eq!(launcher.network.step, None);
+        looks(&mut launcher, "banned");
+        let _ = launcher.update(bans(&[&login]));
+        assert_eq!(launcher.network.step, None, "it is no news");
+        let _ = launcher.update(send(Message::Bans("second".into(), None)));
+        assert!(launcher.is_banned(), "no answer changes nothing");
+        let _ = launcher.update(bans(&[]));
+        assert!(!launcher.is_banned(), "the button plays again once the ban is lifted");
+        let _ = launcher.update(bans(&[&login]));
+        launcher.network.close();
+
+        press(&mut launcher, "See why", "banned.png");
+        assert_eq!(launcher.network.step, Some(Step::Banned));
+        tell(&mut launcher, ban(None, None));
+        press(&mut launcher, "Close", "banned-for-good.png");
+        let _ = launcher.update(app::Message::Main);
+        assert!(!launcher.signing_in, "the button starts nothing");
+        assert_eq!(launcher.network.step, Some(Step::Banned));
+        tell(&mut launcher, Ok(Reply::Ban(None)));
+        press(&mut launcher, "Close", "banned-old-server.png");
+        press(&mut launcher, "Dora", "banned-other.png");
+        assert!(!launcher.is_banned(), "the other Network account plays");
+
+        // The server says so itself, as where the Network does not know yet.
+        let _ = launcher.update(app::Message::Main);
+        let banned = || Entry::Refused(Refused::Banned("You are banned on this server.".into()));
+        let _ = launcher.update(send(Message::Entered(server.clone(), Err(banned()))));
+        assert!(launcher.is_banned() && launcher.accounts().len() == 2);
+        assert!(launcher.trouble.is_none() && launcher.network.step == Some(Step::Banned));
+        tell(&mut launcher, Ok(Reply::Ban(Some(play::Ban::default()))));
+        assert!(!launcher.is_banned() && launcher.network.step.is_none(), "it is over");
+        for name in ["nw_d1", "nw_d2"] {
+            let _ = kept::forget(&server, name);
+        }
     }
 
     /// The PC has one such sign-in, so tests that save or forget it take turns.
@@ -1310,7 +1964,8 @@ pub mod tests {
         launcher.settings.networks.clear();
         press(&mut launcher, "", "network-another.png");
         let info = launcher.info.clone().unwrap();
-        assert!(pass(&launcher.agent, &info, Some("someone")).is_err_and(|trouble| !trouble.over));
+        let refused = pass(&launcher.agent, &info, Some("someone"), true);
+        assert!(refused.is_err_and(|trouble| !trouble.over));
         let _ = launcher.update(send(Message::Open(Step::Account)));
         launcher.settings.networks = vec!["someone".into()];
         press(&mut launcher, "", "network-account.png");

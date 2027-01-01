@@ -488,9 +488,11 @@ pub mod tests {
             let style = renderer::Style { text_color: base.text_color };
             let mut last: Option<Vec<Layer>> = None;
             let (mut took, mut parts) = (Duration::ZERO, 0);
-            for _ in 0..=times {
-                std::thread::sleep(Duration::from_millis(80));
-                let now = Event::Window(iced::window::Event::RedrawRequested(Instant::now()));
+            let start = Instant::now();
+            for turn in 0..=times {
+                // Not the clock's own time, so that every run draws the same.
+                let now = start + turn * Duration::from_millis(80);
+                let now = Event::Window(iced::window::Event::RedrawRequested(now));
                 let (cursor, messages) = (mouse::Cursor::Unavailable, &mut self.messages);
                 self.ui.update(&[now], cursor, &mut self.renderer, &mut clipboard::Null, messages);
                 self.ui.draw(&mut self.renderer, theme, &style, cursor);
@@ -519,6 +521,28 @@ pub mod tests {
             self.renderer.draw(&mut whole.as_mut(), &mut mask, &view, &all, ground);
             let stray = pixels.pixels().iter().zip(whole.pixels()).filter(|(a, b)| a != b).count();
             (took / times, parts / times as usize, stray)
+        }
+
+        /// How long all of the window takes to draw, as when its page is scrolled.
+        pub fn whole(&mut self, theme: &Theme) -> Duration {
+            use iced::advanced::graphics::Viewport;
+            let size = Size::new(self.size.width as u32, self.size.height as u32);
+            let view = Viewport::with_physical_size(size, 1.0);
+            let mut pixels = tiny_skia::Pixmap::new(size.width, size.height).unwrap();
+            let mut mask = tiny_skia::Mask::new(size.width, size.height).unwrap();
+            let base = iced::theme::Base::base(theme);
+            let style = renderer::Style { text_color: base.text_color };
+            self.ui.draw(&mut self.renderer, theme, &style, mouse::Cursor::Unavailable);
+            let all = [Rectangle::with_size(self.size)];
+            let mut draw = || {
+                let ground = base.background_color;
+                self.renderer.draw(&mut pixels.as_mut(), &mut mask, &view, &all, ground);
+            };
+            // The first one reads the letters.
+            draw();
+            let since = Instant::now();
+            (0..10).for_each(|_| draw());
+            since.elapsed() / 10
         }
 
         /// Whether the last picture asked for another one after it.

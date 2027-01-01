@@ -1,9 +1,12 @@
 //! What the launcher learns from the server: `launcher.json` at the address in the server file.
 
+use std::hash::{BuildHasher, Hasher, RandomState};
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use ureq::Agent;
+use ureq::typestate::WithoutBody;
+use ureq::{Agent, RequestBuilder};
 
 use crate::discord;
 use crate::rules::Rules;
@@ -50,6 +53,16 @@ pub struct ServerInfo {
     /// The Network whose accounts the server takes.
     #[serde(default)]
     pub network: Option<String>,
+    /// How many characters one Network account may have there, when it may have several.
+    #[serde(default)]
+    pub characters: Option<u32>,
+    /// Whether the characters of one Network account alone may be in the game on a PC. The server
+    /// gets the PC's mark then ([`crate::pc::mark`]).
+    #[serde(default)]
+    pub one_player_per_pc: bool,
+    /// How many launchers are open with the server, when it counts them.
+    #[serde(default)]
+    pub launchers: Option<u32>,
     /// The address that `/api/v1/` of the server's public API follows. Without it there is no
     /// Home tab.
     #[serde(default)]
@@ -222,8 +235,18 @@ pub fn agent() -> Agent {
         .into()
 }
 
+/// What a server tells this launcher from the others that are open by. It is made up at each start
+/// and says nothing of the player.
+fn number() -> &'static str {
+    static NUMBER: LazyLock<String> =
+        LazyLock::new(|| format!("{:016x}", RandomState::new().build_hasher().finish()));
+    &NUMBER
+}
+
 pub fn info(agent: &Agent, server: &str) -> Result<ServerInfo, String> {
-    let bytes = get(agent, &format!("{server}/launcher.json"), INFO_MAX)?;
+    let asks = agent.get(format!("{server}/launcher.json"));
+    let found = answered(asks.header("X-LibreTRV-Launcher", number()), INFO_MAX)?;
+    let bytes = found.ok_or_else(|| t!("server.the_server_answered_with_error", status = 404))?;
     let info: ServerInfo = serde_json::from_slice(&bytes)
         .map_err(|_| t!("server.the_address_answered_but_not_as").to_owned())?;
     info.check()
@@ -253,7 +276,11 @@ pub fn get(agent: &Agent, url: &str, most: u64) -> Result<Vec<u8>, String> {
 
 /// What is at `url`, none when nothing is there.
 pub fn found(agent: &Agent, url: &str, most: u64) -> Result<Option<Vec<u8>>, String> {
-    let mut answer = agent.get(url).call().map_err(|error| unreachable(&error))?;
+    answered(agent.get(url), most)
+}
+
+fn answered(asks: RequestBuilder<WithoutBody>, most: u64) -> Result<Option<Vec<u8>>, String> {
+    let mut answer = asks.call().map_err(|error| unreachable(&error))?;
     if answer.status() == 404 {
         return Ok(None);
     }
@@ -307,6 +334,9 @@ mod tests {
             sign_up: None,
             join: None,
             network: None,
+            characters: None,
+            one_player_per_pc: false,
+            launchers: None,
             api: None,
             account: false,
             bug_reports: false,
@@ -318,6 +348,26 @@ mod tests {
             news: Vec::new(),
             banned_mods: Rules::default(),
         }
+    }
+
+    #[test]
+    fn it_asks_with_a_number_of_its_own() {
+        let answer = r#"{"name": "a", "login": "https://a", "game": "a:1", "build": "1",
+            "launchers": 12}"#;
+        let (address, asked) = crate::home::tests::serve(vec![(200, answer), (200, answer)]);
+        let agent = agent();
+        assert_eq!(info(&agent, &address).unwrap().launchers, Some(12));
+        info(&agent, &address).unwrap();
+        let number = |head: &String| {
+            let mut lines = head.lines().filter_map(|line| line.split_once(": "));
+            let line = lines.find(|(name, _)| name.eq_ignore_ascii_case("X-LibreTRV-Launcher"));
+            line.unwrap().1.to_owned()
+        };
+        let asked = asked.join().unwrap();
+        assert_eq!(number(&asked[0]), number(&asked[1]));
+        assert!(
+            number(&asked[0]).len() == 16 && u64::from_str_radix(&number(&asked[0]), 16).is_ok()
+        );
     }
 
     #[test]

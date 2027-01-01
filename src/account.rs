@@ -15,7 +15,7 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::app::{self, work};
 use crate::server::{self, ServerInfo};
-use crate::{files, kept, keys, network};
+use crate::{files, kept, keys, network, network_account};
 
 const ANSWER_MAX: u64 = 1024 * 1024;
 const DATA_MAX: u64 = 512 * 1024 * 1024;
@@ -24,7 +24,7 @@ const DATA_MAX: u64 = 512 * 1024 * 1024;
 const IDLE: Duration = Duration::from_secs(30 * 60);
 
 /// How long the typing of a name rests before the server is asked about it.
-const REST: Duration = Duration::from_millis(500);
+pub const REST: Duration = Duration::from_millis(500);
 
 /// What can be typed on the page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,10 +90,6 @@ pub enum Act {
     TurnOn,
     Recovery,
     TurnOff,
-    /// Shows the profile to anyone or to nobody.
-    Profile(bool),
-    /// Leaves the account off the public leaderboards, or not.
-    OffBoards(bool),
     /// Takes back what the app of this number may see.
     Withdraw(i64),
     /// Signs out [`Page::ending`].
@@ -120,7 +116,6 @@ impl Act {
             Self::TurnOn => "/two-factor/code",
             Self::Recovery => "/two-factor/recovery",
             Self::TurnOff => "/two-factor/off",
-            Self::Profile(_) | Self::OffBoards(_) => "/privacy",
             Self::Withdraw(_) => "/apps/withdraw",
             Self::End => "/devices/end",
             Self::Data => "/data",
@@ -157,8 +152,6 @@ impl Act {
             Self::Delete => &[Field::Password, Field::Confirm],
             Self::Show
             | Self::Everywhere
-            | Self::Profile(_)
-            | Self::OffBoards(_)
             | Self::Withdraw(_)
             | Self::End
             | Self::Data
@@ -213,9 +206,6 @@ pub struct About {
     /// Whether the server lets accounts have 2FA.
     pub two_factor_on: bool,
     pub two_factor: Option<TwoFactor>,
-    /// Whether anyone may see the profile; an older server does not say.
-    pub public_profile: Option<bool>,
-    pub off_boards: bool,
     pub apps: Vec<Grant>,
     pub pages: Vec<SitePage>,
     /// What is signed in, the game's logins among them; an older server does not say.
@@ -224,6 +214,38 @@ pub struct About {
     pub history: Option<Vec<Happening>>,
     /// What the server has switched on; an older server does not say.
     pub features: Option<Vec<String>>,
+    /// An older server does not say.
+    pub reached: Option<Reached>,
+}
+
+/// What an account has reached in the game.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Reached {
+    pub mastery: i64,
+    pub geode_mastery: i64,
+    /// Of its strongest class, once it has one.
+    pub power_rank: Option<i64>,
+    /// How many classes it has played.
+    pub classes: i64,
+    pub best_class: Option<Best>,
+    /// How long it has played.
+    pub seconds: i64,
+    pub credits: Option<i64>,
+    pub cubits: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Best {
+    pub name: String,
+    pub level: i64,
+}
+
+/// One of the player's other accounts.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Other {
+    pub name: String,
+    pub reached: Reached,
 }
 
 impl About {
@@ -345,6 +367,8 @@ pub struct Answer {
     /// The kept sign-in in place of the one that ended.
     pub token: Option<Zeroizing<String>>,
     pub account: Option<Box<About>>,
+    /// All that a Network player has there.
+    pub characters: Vec<Other>,
     codes: Vec<String>,
     setting_up: Option<Begun>,
     free: bool,
@@ -392,6 +416,7 @@ pub enum Message {
     Typed(Field, String),
     Unfold(Act),
     Fold,
+    AllLogins(bool),
     ByMail(bool),
     Do(Act),
     /// Signs out the device of this id.
@@ -447,11 +472,15 @@ pub struct Page {
     pub by_network: bool,
     /// The accounts here that a Network account plays, each with its username.
     pub players: Vec<(String, String)>,
+    /// The page of the Network account.
+    pub own: network_account::Page,
     session: Option<Zeroizing<String>>,
     used: Option<Instant>,
     pub about: Option<Box<About>>,
     /// The change that is unfolded.
     pub unfolded: Option<Act>,
+    /// Every sign-in is listed, not only the last ones.
+    pub all_logins: bool,
     /// The second step is to come by mail.
     pub by_mail: bool,
     typed: [String; Field::ALL.len()],
@@ -552,7 +581,7 @@ fn save(file: &Path, data: &[u8]) -> std::io::Result<()> {
 }
 
 /// `address` as a QR code, dark on white whatever the theme.
-fn picture(address: &str) -> Option<(image::Handle, u32)> {
+pub fn picture(address: &str) -> Option<(image::Handle, u32)> {
     const BORDER: i32 = 4;
     if !address.starts_with("otpauth://") {
         return None;
@@ -581,6 +610,12 @@ fn prove(
     let (pass, password) = network::proof(agent, info, user)?;
     form.retain(|(name, _)| *name != "password");
     form.push(if act == Act::Open { ("pass", pass) } else { ("password", password) });
+    // The one among the player's characters whose page it is.
+    if act == Act::Open
+        && let Some((_, name)) = form.iter().find(|(name, _)| *name == "username")
+    {
+        form.push(("character", name.clone()));
+    }
     Ok(())
 }
 
@@ -686,8 +721,10 @@ impl Page {
         self.wipe();
         let (open, of, turn) = (self.open, self.of.take(), self.turn + 1);
         let (codes, typings) = (std::mem::take(&mut self.codes), self.typings);
+        let (players, own) = (std::mem::take(&mut self.players), std::mem::take(&mut self.own));
         *self = Self::default();
         (self.open, self.of, self.turn) = (open, of, turn);
+        (self.players, self.own) = (players, own);
         (self.codes, self.typings) = (codes, typings);
     }
 
@@ -778,21 +815,6 @@ impl Page {
             }
             Act::TurnOn => vec![typed("code", Field::SetUp)],
             Act::Recovery | Act::TurnOff => vec![password],
-            Act::Profile(_) | Act::OffBoards(_) => {
-                let about = self.about.as_ref();
-                let mut public = about.and_then(|about| about.public_profile).unwrap_or_default();
-                let mut off = about.is_some_and(|about| about.off_boards);
-                match act {
-                    Act::Profile(on) => public = on,
-                    Act::OffBoards(on) => off = on,
-                    _ => {}
-                }
-                let on = [("public_profile", public), ("off_boards", off)];
-                on.into_iter()
-                    .filter(|(_, on)| *on)
-                    .map(|(name, _)| given(name, "1".into()))
-                    .collect()
-            }
             Act::Withdraw(app) => vec![given("app", app.to_string())],
             Act::End => vec![given("device", self.ending.clone().unwrap_or_default())],
             Act::Delete => {
@@ -842,6 +864,7 @@ impl Page {
                 self.fold();
                 return was.map_or_else(Task::none, |act| operation::focus(act.id()));
             }
+            Message::AllLogins(all) => self.all_logins = all,
             Message::ByMail(by_mail) => self.by_mail = by_mail,
             Message::Do(act) => return self.start(act, agent, info, server),
             Message::End(device) => {
@@ -952,6 +975,7 @@ impl Page {
     /// Leaves the tab for another: the page stays open, and what was typed is forgotten.
     pub fn hide(&mut self) {
         if std::mem::take(&mut self.open) {
+            self.own.fold();
             self.fold();
             self.wipe_secrets();
             self.asks_code = None;
@@ -1140,6 +1164,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_page_that_closes_still_knows_whose_the_characters_are() {
+        let players = vec![("nw_1".to_owned(), "first".to_owned())];
+        let mut page = Page::default();
+        page.players.clone_from(&players);
+        page.leave(&ureq::agent(), None);
+        assert_eq!(page.players, players);
+    }
+
+    #[test]
     fn data_is_saved_whole_or_not_at_all() {
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("data.json");
@@ -1194,24 +1227,6 @@ mod tests {
         let refused = download(&agent, &info, "s1", &file);
         assert!(matches!(refused, Err(Refusal::Answered(no)) if no.outcome() == "signed_out"));
         assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 0);
-    }
-
-    #[test]
-    fn one_privacy_choice_keeps_the_other() {
-        let about = |public, off| About {
-            public_profile: Some(public),
-            off_boards: off,
-            ..About::default()
-        };
-        let sent = |about, act| {
-            let mut page = Page::default();
-            page.about = Some(Box::new(about));
-            page.form(act).into_iter().map(|(name, _)| name).collect::<Vec<_>>()
-        };
-        assert_eq!(sent(about(false, true), Act::Profile(true)), ["public_profile", "off_boards"]);
-        assert_eq!(sent(about(true, true), Act::Profile(false)), ["off_boards"]);
-        assert_eq!(sent(about(true, true), Act::OffBoards(false)), ["public_profile"]);
-        assert!(sent(about(true, false), Act::Profile(false)).is_empty());
     }
 
     #[test]
