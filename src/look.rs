@@ -6,7 +6,8 @@ use iced::border::Radius;
 use iced::font::Weight;
 use iced::theme::palette::{Extended, Pair};
 use iced::widget::{
-    button, checkbox, container, progress_bar, scrollable, text, text_editor, text_input,
+    button, checkbox, container, progress_bar, scrollable, slider, text, text_editor, text_input,
+    toggler,
 };
 use iced::{Background, Border, Color, Font, Shadow, Theme, theme::Palette};
 
@@ -56,7 +57,7 @@ pub const DARK: Colours = Colours {
     panel: hex(0x25245e),
     field: hex(0x0d1230),
     ink: hex(0xffffff),
-    ink_2: hex(0xcfc0f0),
+    ink_2: hex(0xe4dcf8),
     line: hex(0x3c3880),
     edge: hex(0x8f86cc),
     board: hex(0x4a1fa3),
@@ -100,7 +101,11 @@ pub const INK_2: Role = |colours| colours.ink_2;
 pub const BOARD: Role = |colours| colours.board;
 pub const MARK: Role = |colours| colours.mark;
 pub const BAD: Role = |colours| colours.bad;
+pub const LINK: Role = |colours| colours.link;
 pub const LIT: Role = |colours| colours.lit;
+pub const LINE: Role = |colours| colours.line;
+/// For what is on.
+pub const ON: Role = |colours| mix(hex(0x2fd07a), colours.ink, 0.25);
 
 const ROUND: f32 = 0.0;
 
@@ -267,6 +272,121 @@ pub fn link(theme: &Theme, status: button::Status) -> button::Style {
     pressed(Color::TRANSPARENT, ink, Border::default())
 }
 
+/// What shows on any ground, on a picture too.
+pub fn card_edge(theme: &Theme) -> container::Style {
+    let c = of(theme);
+    container::Style { border: edge(c.edge, 1.0), ..painted(c.panel) }
+}
+
+/// A button that shows on any ground, on a picture too.
+pub fn badge(theme: &Theme, status: button::Status) -> button::Style {
+    let c = of(theme);
+    match status {
+        button::Status::Hovered | button::Status::Pressed => {
+            pressed(c.board_hover, c.ink, edge(c.ink, 1.0))
+        }
+        _ => pressed(c.panel, c.ink, edge(c.edge, 1.0)),
+    }
+}
+
+/// The head of a card that folds.
+pub fn fold(theme: &Theme, status: button::Status) -> button::Style {
+    let c = of(theme);
+    let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+    pressed(if hot { c.lit } else { Color::TRANSPARENT }, c.ink, edge(Color::TRANSPARENT, 0.0))
+}
+
+/// An account to pick, `lit` when it plays next.
+pub fn tile(lit: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |theme, status| {
+        let c = of(theme);
+        let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        match (lit, hot) {
+            (true, _) => pressed(c.board, c.ink, edge(c.mark, 2.0)),
+            (false, true) => pressed(c.panel, c.ink, edge(c.edge, 2.0)),
+            (false, false) => pressed(c.panel, c.ink, edge(c.line, 1.0)),
+        }
+    }
+}
+
+/// The room for another account.
+pub fn room(theme: &Theme, status: button::Status) -> button::Style {
+    let c = of(theme);
+    match status {
+        button::Status::Disabled => pressed(c.ground, c.edge, edge(c.line, 1.0)),
+        button::Status::Active => pressed(c.ground, c.ink, edge(c.edge, 1.0)),
+        _ => pressed(c.panel, c.ink, edge(c.ink, 1.0)),
+    }
+}
+
+pub fn warning(theme: &Theme) -> container::Style {
+    let c = of(theme);
+    container::Style { border: edge(c.bad, 1.0), ..painted(c.panel) }
+}
+
+pub fn switch(theme: &Theme, status: toggler::Status) -> toggler::Style {
+    let c = of(theme);
+    let (toggler::Status::Active { is_toggled }
+    | toggler::Status::Hovered { is_toggled }
+    | toggler::Status::Disabled { is_toggled }) = status;
+    let hot = matches!(status, toggler::Status::Hovered { .. });
+    toggler::Style {
+        background: Background::Color(if is_toggled { c.lamp } else { c.field }),
+        background_border_width: 1.0,
+        background_border_color: if hot { c.ink } else { c.edge },
+        foreground: Background::Color(if is_toggled { c.lamp_ink } else { c.edge }),
+        foreground_border_width: 0.0,
+        foreground_border_color: Color::TRANSPARENT,
+        text_color: Some(c.ink),
+        border_radius: Some(Radius::from(ROUND)),
+        padding_ratio: 0.15,
+    }
+}
+
+/// A part of the settings, apart from the others.
+pub fn block(theme: &Theme) -> container::Style {
+    let c = of(theme);
+    container::Style { border: edge(c.edge, 1.0), ..painted(c.ground) }
+}
+
+/// Around how many have the launcher open.
+pub fn open(theme: &Theme) -> container::Style {
+    let c = of(theme);
+    let border = Border { color: ON(&c), width: 1.0, radius: Radius::from(9) };
+    container::Style { border, ..painted(mix(c.panel, ON(&c), 0.16)) }
+}
+
+/// The light in [`open`].
+pub fn dot(theme: &Theme) -> container::Style {
+    let c = of(theme);
+    let border = Border { radius: Radius::from(5), ..Border::default() };
+    container::Style { border, ..painted(ON(&c)) }
+}
+
+/// Around a colour, so that it is seen on one like it.
+pub fn frame(theme: &Theme) -> container::Style {
+    let c = of(theme);
+    container::Style { border: edge(c.ink_2, 1.0), ..container::Style::default() }
+}
+
+pub fn slide(theme: &Theme, status: slider::Status) -> slider::Style {
+    let c = of(theme);
+    let hot = !matches!(status, slider::Status::Active);
+    slider::Style {
+        rail: slider::Rail {
+            backgrounds: (Background::Color(c.edge), Background::Color(c.field)),
+            width: 6.0,
+            border: edge(c.line, 1.0),
+        },
+        handle: slider::Handle {
+            shape: slider::HandleShape::Rectangle { width: 10, border_radius: Radius::from(ROUND) },
+            background: Background::Color(if hot { c.ink } else { c.ink_2 }),
+            border_width: 1.0,
+            border_color: c.ground,
+        },
+    }
+}
+
 /// A tab, lit when it is the one shown.
 pub fn tab(shown: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |theme, status| {
@@ -407,7 +527,7 @@ fn shrunk(bytes: &[u8], wide: u32, high: u32) -> Option<iced::widget::image::Han
     Some(iced::widget::image::Handle::from_rgba(width, height, pixels.into_raw()))
 }
 
-fn pixels(bytes: &[u8], wide: u32, high: u32) -> Option<image::RgbaImage> {
+pub fn pixels(bytes: &[u8], wide: u32, high: u32) -> Option<image::RgbaImage> {
     let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes));
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(8192);
@@ -422,9 +542,7 @@ fn pixels(bytes: &[u8], wide: u32, high: u32) -> Option<image::RgbaImage> {
 
 /// The launcher's own banner, for New Dawn itself while it has no other.
 pub fn own_banner() -> Option<Banner> {
-    static BANNER: LazyLock<Option<Banner>> =
-        LazyLock::new(|| banner(include_bytes!("../assets/banner.png")));
-    BANNER.clone()
+    Banner::own()
 }
 
 /// The icon as a picture in the window.

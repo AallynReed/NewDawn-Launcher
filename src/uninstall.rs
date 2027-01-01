@@ -24,7 +24,7 @@ use crate::linux;
 use crate::settings::{self, Settings};
 #[cfg(windows)]
 use crate::{VERSION, pc};
-use crate::{apart, install, kept, moving, one, play};
+use crate::{apart, faces, install, kept, moving, one, play};
 
 pub const ASKED: &str = "--uninstall";
 pub const TITLE: &str = "New Dawn Launcher";
@@ -242,6 +242,7 @@ impl Out<'_> {
                 t!("uninstall.could_not_be_removed", path = file.display(), error)
             })?;
         }
+        faces::remove_folder(own);
         #[cfg(not(windows))]
         {
             if with_game {
@@ -318,7 +319,8 @@ fn own_files(own: &Path) -> Vec<PathBuf> {
     };
     let inside = fs::read_dir(own).into_iter().flatten().flatten();
     let files = inside.filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()));
-    files.filter(|entry| entry.file_name().to_str().is_some_and(ours)).map(|e| e.path()).collect()
+    let files = files.filter(|entry| entry.file_name().to_str().is_some_and(ours));
+    files.map(|entry| entry.path()).chain(faces::files(own)).collect()
 }
 
 /// Removes the game in `folder`. False when something is left there that is not the launcher's.
@@ -364,7 +366,7 @@ mod tests {
         {
             put(path);
         }
-        for path in [install::NAME, "LibreTRV-Launcher.old0", "version.txt"] {
+        for path in [install::NAME, "LibreTRV-Launcher.old0", "version.txt", "faces/0a.png"] {
             put(path);
         }
         put("Game/.libretrv/list.json");
@@ -466,6 +468,7 @@ mod tests {
         let (own, mut settings) = installed(all.path(), None, &key);
         settings.open_server("https://second.example.org");
         put(&own, "notes.txt", "the player's");
+        put(&own, "faces/0a.png", "a picture");
         put(&own, "server-0123456789abcdef.pem", "key");
         put(&own, "Game second.example.org/.libretrv/list.json", "{}");
         put(&own, "Game/.libretrv/list.json", "{}");

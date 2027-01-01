@@ -4,21 +4,26 @@ use std::sync::atomic::Ordering;
 
 use iced::widget::text::Wrapping;
 use iced::widget::{
-    Column, button, center, checkbox, column, container, image, mouse_area, opaque, progress_bar,
-    row, scrollable, space, stack, text_input, tooltip,
+    Column, button, center, checkbox, column, container, image, mouse_area, progress_bar,
+    responsive, row, scrollable, space, stack, text_input, tooltip,
 };
-use iced::{Alignment, Color, Element, Length, mouse};
+use iced::{Alignment, Element, Length, Size, mouse};
 
 use crate::ahead;
 use crate::app::{Files, Launcher, Message, Move, Place};
 use crate::files;
 use crate::keys::{self, reach};
+use crate::layouts::Board;
 use crate::look::{self, strong, words};
+use crate::measure::measure;
 use crate::scene::scene;
 use crate::seasons::{self, Pick};
-use crate::settings::{Shade, TextSize};
+use crate::settings::{Layout, Shade, TextSize};
 use crate::texts;
-use crate::{VERSION, account_view, bug, explorer, home, network, servers, shots, tabs};
+use crate::{
+    VERSION, account_view, appearance, bug, changes, explorer, home, layouts, network, servers,
+    shots, tabs,
+};
 
 pub type Part<'a> = Element<'a, Message>;
 
@@ -26,34 +31,83 @@ pub type Part<'a> = Element<'a, Message>;
 const BELOW: f32 = 276.0;
 
 pub fn view(app: &Launcher) -> Part<'_> {
-    match app.network.step {
-        Some(step) => stack![page(app), network::view(app, step)].into(),
-        None if app.bug.open => stack![page(app), bug::view(&app.bug)].into(),
-        None => page(app),
+    let over = match app.network.step {
+        Some(step) => Some(network::view(app, step)),
+        None if app.bug.open => Some(bug::view(&app.bug)),
+        None if app.settings_open => Some(settings(app)),
+        None => None,
+    };
+    stack![measure(&app.shown, Message::Sized), page(app)].push(over).into()
+}
+
+/// `page` with the tabs, over it or at its side. In the latter case the launcher's version is
+/// `over` the page's banner, or has a line of its own.
+fn tabbed<'a>(app: &'a Launcher, page: impl Into<Part<'a>>, over: bool) -> Part<'a> {
+    let page = container(page).height(Length::Fill).width(Length::Fill);
+    match app.at_side() {
+        true if over => {
+            let version = container(own_version()).padding([4, 10]);
+            let version = version.style(look::filled(look::PANEL));
+            let version = container(version).padding([10, 28]).align_right(Length::Fill);
+            row![tabs::side(app), stack![page, version]].into()
+        }
+        true => {
+            let version = container(own_version()).padding(iced::Padding::from([0, 28]).top(12));
+            let version = version.align_right(Length::Fill);
+            row![tabs::side(app), column![version, page]].into()
+        }
+        false => column![tabs::tabs(app), page].into(),
     }
 }
 
 fn page(app: &Launcher) -> Part<'_> {
     if app.servers.open {
-        let page = container(servers::view(app)).height(Length::Fill).width(Length::Fill);
-        return column![tabs::tabs(app), page].into();
+        return tabbed(app, servers::view(app), false);
     }
     if app.at_home() {
-        let page = container(home::view(app)).height(Length::Fill).width(Length::Fill);
-        return column![tabs::tabs(app), page].into();
+        return tabbed(app, home::view(app), false);
+    }
+    if app.at_changes() {
+        return tabbed(app, changes::view(app), false);
     }
     if app.shots.open {
-        let page = column![tabs::tabs(app), shots::view(app)];
-        return container(page).width(Length::Fill).height(Length::Fill).into();
+        return tabbed(app, shots::view(app), false);
     }
     if app.account.open {
-        let page = container(account_view::view(app)).height(Length::Fill).width(Length::Fill);
-        return column![tabs::tabs(app), page].into();
+        return tabbed(app, account_view::view(app), false);
     }
     if app.explorer.open {
-        let page = container(explorer::view(app)).height(Length::Fill).width(Length::Fill);
-        return column![tabs::tabs(app), page].into();
+        return tabbed(app, explorer::view(app), false);
     }
+    if app.settings.layout == Layout::Side {
+        return responsive(|size| board(app, size)).into();
+    }
+    board(app, Size::ZERO)
+}
+
+/// The Play tab over its banner, in a window of `size`.
+fn board(app: &Launcher, size: Size) -> Part<'_> {
+    let named = matches!(app.settings.layout, Layout::Classic | Layout::Side);
+    let named = named || app.asks_name() || app.server.is_none();
+    let (front, below) =
+        layouts::view(app, size).unwrap_or_else(|| (classic(app), Board::But(BELOW)));
+    // The software renderer draws a covering picture past its place, so the rest lies over it.
+    let (left, over) = match app.at_side() {
+        true => (layouts::SIDE, 0.0),
+        false => (0.0, tabs::high(app)),
+    };
+    let (high, bottom) = match below {
+        Board::But(below) => (Length::Fill, below),
+        Board::Only(high) => (Length::Fixed(high), 0.0),
+    };
+    let under = container(banner(app, named)).height(high);
+    let under = container(under).padding(iced::Padding { top: over, right: 0.0, bottom, left });
+    let under = under.height(Length::Fill);
+    stack![under, tabbed(app, front, true)].into()
+}
+
+/// The banner's own words, the server's notice, and under them the sign-in and the main button.
+fn classic(app: &Launcher) -> Part<'_> {
     let below = if app.server.is_none() {
         address(app)
     } else {
@@ -64,21 +118,14 @@ fn page(app: &Launcher) -> Part<'_> {
         sides.spacing(30).into()
     };
     let notice = app.info.as_ref().and_then(|info| info.notice.as_deref());
-    let strip = || {
-        let words = words(notice?, 14.0, look::INK);
-        let strip = container(words).padding([10, 28]).width(Length::Fill);
-        Some(strip.style(look::filled(look::LIT)))
-    };
+    let strip = notice.map(|notice| {
+        let strip = container(words(notice, 14.0, look::INK)).padding([10, 28]);
+        strip.width(Length::Fill).style(look::filled(look::LIT))
+    });
     let below = container(below).padding([22, 28]).width(Length::Fill).height(BELOW);
     let below = below.style(look::filled(look::GROUND));
-    // The software renderer draws a covering picture past its place, so the rest lies over it.
-    let under = column![space().height(tabs::high(app)), banner(app)]
-        .push(strip())
-        .push(space().height(BELOW));
     let badge = container(powered()).padding([10, 28]).align_right(Length::Fill);
-    let over = column![tabs::tabs(app), space::vertical(), badge].push(strip()).push(below);
-    let page = stack![under, over];
-    if app.settings_open { stack![page, settings(app)].into() } else { page.into() }
+    column![space::vertical(), badge].push(strip).push(below).into()
 }
 
 const LIBRE_SOURCE: &str = "https://github.com/RickSteadX/LibreTRV";
@@ -86,11 +133,11 @@ const LIBRE_DISCORD: &str = "https://discord.gg/g9XeGGh73T";
 
 /// Says what the servers run, and opens its page.
 pub fn powered<'a>() -> Part<'a> {
-    let mark = look::libre().map(|mark| image(mark).width(20).height(20));
-    let said = row![].push(mark).push(words(t!("view.powered_by_libretrv"), 13.0, look::INK));
+    let mark = look::libre().map(|mark| image(mark).width(22).height(22));
+    let said = row![].push(mark).push(strong(t!("view.powered_by_libretrv"), 14.0));
     let badge = button(said.spacing(7).align_y(Alignment::Center))
-        .padding([5, 10])
-        .style(look::plain_button)
+        .padding([5, 12])
+        .style(look::badge)
         .on_press(Message::Open(LIBRE_SOURCE.into()));
     reach(badge, true)
 }
@@ -110,13 +157,19 @@ fn libre<'a>() -> Part<'a> {
     row![].push(mark).push(said.spacing(6)).spacing(14).align_y(Alignment::Center).into()
 }
 
-fn banner(app: &Launcher) -> Part<'_> {
-    let ours = app.info.as_ref().is_none_or(|info| info.name == "New Dawn");
-    let own = || ours.then(look::own_banner).flatten();
-    let board: Part = match app.banners.front().cloned().or_else(own) {
+/// The picture that the server has for it, or its name where it is to be `named`.
+fn banner(app: &Launcher, named: bool) -> Part<'_> {
+    let board: Part = match app.banners.front().cloned().or_else(look::own_banner) {
         Some(picture) => {
             let scene = app.season.map(|season| scene(season, false, app.light, app.moves()));
-            stack![picture].push(scene).into()
+            // The launcher's own picture says New Dawn, so another server's name is in its corner.
+            let other = app.info.as_ref().filter(|_| app.banners.is_empty());
+            let other = other.filter(|info| info.name != "New Dawn").map(|info| {
+                let name = strong(look::short(&info.name, 32), 16.0);
+                let name = container(name).padding([5, 12]).style(look::dialog);
+                container(name).padding([10, 28]).align_bottom(Length::Fill)
+            });
+            stack![picture].push(scene).push(other).into()
         }
         None => {
             let name = app.info.as_ref().map_or("New Dawn", |info| &info.name);
@@ -124,7 +177,7 @@ fn banner(app: &Launcher) -> Part<'_> {
             let board = container(space()).width(Length::Fill).height(Length::Fill);
             stack![board.style(look::filled(look::BOARD))]
                 .push(scene)
-                .push(center(strong(name, 44.0)))
+                .push(named.then(|| center(strong(name, 44.0))))
                 .into()
         }
     };
@@ -138,7 +191,7 @@ fn banner(app: &Launcher) -> Part<'_> {
     }
 }
 
-fn trouble(app: &Launcher, place: Place) -> Option<Part<'_>> {
+pub fn trouble(app: &Launcher, place: Place) -> Option<Part<'_>> {
     let (at, why) = app.trouble.as_ref()?;
     (*at == place).then(|| words(why.as_str(), 14.0, look::BAD).into())
 }
@@ -176,6 +229,7 @@ pub fn plain_as(id: String, label: &str, press: Option<Message>) -> Part<'_> {
 
 pub const EYE: &str = "\u{e7b3}";
 pub const EYE_SHUT: &str = "\u{ed1a}";
+pub const GEAR: &str = "\u{e713}";
 
 /// The eye that shows a login name, or hides it again. Tab passes it by unless `tab`.
 pub fn eye<'a>(shut: bool, press: Message, tab: bool) -> Part<'a> {
@@ -195,6 +249,18 @@ pub fn hint<'a>(part: Part<'a>, does: impl iced::widget::text::IntoFragment<'a>)
     tooltip(part, hint, tooltip::Position::Top).into()
 }
 
+/// [`hint`] for what is at the top of the window.
+pub fn hint_below<'a>(part: Part<'a>, does: impl iced::widget::text::IntoFragment<'a>) -> Part<'a> {
+    let hint = container(words(does, 13.0, look::INK)).padding([4, 8]).style(look::dialog);
+    tooltip(part, hint, tooltip::Position::Bottom).into()
+}
+
+/// A name in the middle of a narrow place, smaller when it is long.
+pub fn fitted<'a>(name: String, size: f32) -> Part<'a> {
+    let size = if name.chars().count() > 12 { size - 3.0 } else { size };
+    strong(name, size).width(Length::Fill).center().into()
+}
+
 pub fn tab<'a>(
     label: impl iced::widget::text::IntoFragment<'a>,
     shown: bool,
@@ -207,7 +273,7 @@ pub fn tab<'a>(
     reach(button, true)
 }
 
-pub fn link(label: &str, press: Message) -> Part<'_> {
+pub fn link<'a>(label: impl iced::widget::text::IntoFragment<'a>, press: Message) -> Part<'a> {
     let button =
         button(look::label(label).size(15)).padding([8, 0]).style(look::link).on_press(press);
     reach(button, true)
@@ -234,46 +300,107 @@ fn address(app: &Launcher) -> Part<'_> {
     .into()
 }
 
-/// A Network account that has not played on this server yet.
-fn new_network<'a>(app: &Launcher, user: &str, several: bool) -> Part<'a> {
-    let chosen = app.chosen_network() == Some(user);
-    let name = network::hidden(user);
-    let name: Part = match several {
-        true => tab(name, chosen, Message::PickNetwork(user.to_owned())),
-        false => strong(name, 16.0).into(),
-    };
-    let on_its_way = app.signing_in && app.resuming.is_none();
-    let on_its_way = on_its_way && app.entering.as_deref() == Some(user);
-    let now = on_its_way.then(|| words(t!("view.signing_in"), 14.0, look::INK_2));
+/// A Network account: its name, how many characters it has here, and the way to sign it out.
+pub fn network_head<'a>(app: &'a Launcher, user: &'a str) -> Part<'a> {
+    let banned = app.bans(user);
+    let revealed = app.revealed.contains(user);
+    let name = if revealed { user.to_owned() } else { network::hidden(user) };
+    let count = app.characters(user).filter(|(has, _)| *has > 0);
+    let count = count.map(|(has, most)| t!("network.characters", has, most));
+    let title = t!("network.title");
+    let title = count.map_or_else(|| title.to_owned(), |count| format!("{title} · {count}"));
+    let who = row![
+        container(strong(name, 16.0).wrapping(Wrapping::None)).clip(true),
+        eye(!revealed, Message::Reveal(user.to_owned()), true),
+    ]
+    .push(banned.then(|| words(t!("view.banned"), 14.0, look::BAD)));
+    let who = column![who.spacing(6).align_y(Alignment::Center), words(title, 13.0, look::INK_2)];
     let out = Message::Network(network::Message::SignOut(user.to_owned()));
-    let whole = row![container(name).width(Length::Fill).clip(true)]
-        .push(now)
-        .push(link(t!("view.sign_out"), out));
-    container(whole.spacing(10).align_y(Alignment::Center))
-        .padding([4, 14])
-        .style(look::card)
-        .into()
+    let head = row![who.width(Length::Fill)]
+        .push(link(t!("view.sign_out"), out))
+        .spacing(14)
+        .align_y(Alignment::Center);
+    head.into()
+}
+
+/// A Network account and its characters on this server.
+fn network_account<'a>(app: &'a Launcher, user: &'a str, several: bool) -> Part<'a> {
+    let names = app.characters_of(user);
+    let banned = app.bans(user);
+    let head = network_head(app, user);
+    let mut card = column![container(head).padding([0, 8])].spacing(3);
+    if names.is_empty() {
+        let chosen = app.chosen_network() == Some(user);
+        let on_its_way = app.signing_in && app.entering.as_deref() == Some(user);
+        let now = on_its_way.then(|| t!("view.signing_in"));
+        let pick = several.then(|| Message::PickNetwork(user.to_owned()));
+        card = card.push(line(t!("network.no_character").to_owned(), now, several && chosen, pick));
+    }
+    let together = app.accounts().len() > 1 && !banned;
+    let chosen = app.chosen().filter(|_| app.chosen_network().is_none());
+    for name in names {
+        let pick = several.then(|| Message::Pick(name.to_owned()));
+        let line = line(app.label(name), now(app, name), several && chosen == Some(name), pick);
+        card = card.push(
+            row![line]
+                .push(together.then(|| with_others(app, name)))
+                .spacing(10)
+                .align_y(Alignment::Center),
+        );
+    }
+    container(card).padding(iced::Padding::from([4, 8]).bottom(8)).style(look::card).into()
+}
+
+/// A character, lit when it plays next, with what it does now.
+fn line<'a>(name: String, now: Option<&'a str>, chosen: bool, pick: Option<Message>) -> Part<'a> {
+    let name = look::label(name).size(15).wrapping(Wrapping::None);
+    let now = now.map(|now| look::label(now).size(14));
+    let whole = row![container(name).width(Length::Fill).clip(true)].push(now).spacing(10);
+    let whole = whole.align_y(Alignment::Center);
+    if pick.is_none() {
+        let whole = container(whole).padding([6, 9]).width(Length::Fill);
+        return whole.style(look::filled(look::BOARD)).into();
+    }
+    let button = button(whole).padding([6, 8]).width(Length::Fill);
+    reach(button.style(look::tab(chosen)).on_press_maybe(pick), true)
+}
+
+/// What the account `name` does now.
+pub fn now(app: &Launcher, name: &str) -> Option<&'static str> {
+    match () {
+        () if app.plays(name) => Some(t!("view.playing")),
+        () if app.resuming.as_deref() != Some(name) => None,
+        () if app.checking_mods => Some(t!("view.checking")),
+        () => Some(t!("view.signing_in")),
+    }
+}
+
+/// Whether the account `name` starts with the others.
+fn with_others<'a>(app: &Launcher, name: &str) -> Part<'a> {
+    let name = name.to_owned();
+    let tick = checkbox(app.is_together(&name))
+        .label(t!("view.together"))
+        .size(16)
+        .spacing(6)
+        .text_size(13)
+        .on_toggle(move |on| Message::Together(name.clone(), on))
+        .style(look::check)
+        .font(look::font());
+    hint(reach(tick, true), t!("view.start_this_one_with_the_others"))
 }
 
 /// Everyone who is signed in. The main button plays the one that is picked.
 fn accounts(app: &Launcher) -> Part<'_> {
     let free = !app.signing_in && !app.account.is_ending();
     let ready = matches!(app.files, Files::Ready) && app.info.is_some() && free;
-    let names = app.accounts();
-    let new = app.new_networks();
+    let mut names = app.accounts();
+    let users = app.networks_here();
     let together_too = names.len() > 1;
-    let several = names.len() + new.len() > 1;
-    let new = new.into_iter().map(|user| new_network(app, user, several)).collect::<Vec<_>>();
+    let several = names.len() + app.new_networks().len() > 1;
+    names.retain(|name| app.player_of(name).is_none());
     let chosen = app.chosen().filter(|_| app.chosen_network().is_none());
     let rows = names.into_iter().map(|name| {
-        let plays = app.plays(name);
-        let now = match () {
-            () if plays => Some(t!("view.playing")),
-            () if app.resuming.as_deref() != Some(name) => None,
-            () if app.checking_mods => Some(t!("view.checking")),
-            () => Some(t!("view.signing_in")),
-        };
-        let now = now.map(|now| words(now, 14.0, look::INK_2));
+        let now = now(app, name).map(|now| words(now, 14.0, look::INK_2));
         let revealed = app.revealed.contains(name);
         let login = revealed.then(|| words(name, 14.0, look::INK_2));
         let label: Part = match several {
@@ -281,16 +408,8 @@ fn accounts(app: &Launcher) -> Part<'_> {
             false => strong(app.label(name), 16.0).wrapping(Wrapping::None).into(),
         };
         let names = row![label].push(login).spacing(10).align_y(Alignment::Center);
-        let pick = together_too.then(|| {
-            let press = |on| Message::Together(name.to_owned(), on);
-            let tick = checkbox(app.is_together(name))
-                .on_toggle(press)
-                .style(look::check)
-                .font(look::font());
-            hint(reach(tick, true), t!("view.start_this_one_with_the_others"))
-        });
         let whole = row![]
-            .push(pick)
+            .push(together_too.then(|| with_others(app, name)))
             .push(container(names).width(Length::Fill).clip(true))
             .push(now)
             .push(eye(!revealed, Message::Reveal(name.to_owned()), true))
@@ -300,28 +419,46 @@ fn accounts(app: &Launcher) -> Part<'_> {
             .style(look::card)
             .into()
     });
+    let users = users.into_iter().map(|user| network_account(app, user, several));
     let rows =
-        Column::with_children(rows.chain(new)).spacing(6).padding(iced::Padding::ZERO.right(14));
+        Column::with_children(users.chain(rows)).spacing(6).padding(iced::Padding::ZERO.right(14));
     let list = scrollable(rows).style(look::scroll).height(Length::Fill);
     let together = app.together().len();
-    let together = (together_too && together > 1).then(|| {
+    let together = (together_too && together > 1 && !app.is_banned()).then(|| {
         let press = ready.then_some(Message::PlayTogether);
         plain(t!("view.play_together", together), press)
     });
-    let arrange = app.games.len() > 1 && crate::pc::arranges();
-    let arrange = arrange.then(|| link(t!("view.arrange_the_windows"), Message::Arrange));
-    let add = match (app.takes_network(), app.knows_network()) {
-        (false, _) => Some(Message::AddAccount),
-        (true, true) => Some(Message::Network(network::Message::Open(network::Step::SignIn))),
-        (true, false) => None,
-    };
-    let add = add.map(|add| link(t!("view.add_an_account"), add));
-    let foot = row![].push(add).push(arrange).push(together);
+    let another = app.may_make().map(|user| {
+        let press = Message::Network(network::Message::Another);
+        let label = match app.chosen_network() == Some(user) {
+            true => t!("network.create_or_link"),
+            false => t!("network.new_character"),
+        };
+        plain(label, free.then_some(press))
+    });
+    let foot = row![].push(another).push(add(app)).push(arrange(app)).push(together);
     column![list]
         .push(trouble(app, Place::SignIn))
-        .push(foot.spacing(18).align_y(Alignment::Center))
+        .push(foot.spacing(18).align_y(Alignment::Center).wrap())
         .spacing(6)
         .into()
+}
+
+/// What signs in to another account, as a link.
+pub fn add(app: &Launcher) -> Option<Part<'_>> {
+    match (app.takes_network(), app.knows_network()) {
+        (false, _) => Some(link(t!("view.add_an_account"), Message::AddAccount)),
+        (true, true) => {
+            let open = network::Message::Open(network::Step::SignIn);
+            Some(link(t!("network.another_account"), Message::Network(open)))
+        }
+        (true, false) => None,
+    }
+}
+
+pub fn arrange(app: &Launcher) -> Option<Part<'_>> {
+    let arrange = app.games.len() > 1 && crate::pc::arranges();
+    arrange.then(|| link(t!("view.arrange_the_windows"), Message::Arrange))
 }
 
 fn sign_in(app: &Launcher) -> Part<'_> {
@@ -471,6 +608,7 @@ fn files_state(app: &Launcher) -> (&'static str, bool, String) {
         Files::Ready if app.signing_in => {
             (t!("view.play"), false, t!("view.signing_in_now").into())
         }
+        Files::Ready if app.is_banned() => (t!("view.banned"), false, t!("network.banned").into()),
         Files::Ready if app.offers_network() => {
             (t!("view.play"), app.knows_network(), t!("view.sign_in_to_play").into())
         }
@@ -500,6 +638,26 @@ fn time(seconds: u64) -> String {
     }
 }
 
+/// The same where several accounts can be picked: the button plays all of them.
+pub fn pressed(app: &Launcher) -> (String, bool, String) {
+    let (label, enabled, under) = state(app);
+    let ready = matches!(app.files, Files::Ready) && app.info.is_some() && !app.asking;
+    let ready = ready && !app.updating && !app.checking_mods && !app.signing_in;
+    if !ready || !app.plays_several() {
+        // Who plays stands beside it.
+        let waits = ready && !app.refreshing && app.chosen_network().is_none() && enabled;
+        let under = if waits { t!("layouts.ready").to_owned() } else { under };
+        return (label.to_owned(), enabled, under);
+    }
+    let count = app.together().len();
+    let playing = app.accounts().iter().any(|name| app.is_together(name) && app.plays(name));
+    match (count, playing) {
+        (0, true) => (t!("view.playing").into(), false, String::new()),
+        (0, false) => (t!("view.play").into(), false, t!("layouts.pick_some").into()),
+        _ => (t!("layouts.play_number", count), true, t!("layouts.in_turn").into()),
+    }
+}
+
 /// What to try after a crash.
 fn help<'a>(app: &Launcher) -> Option<Part<'a>> {
     let name = app.crashed.clone()?;
@@ -512,15 +670,24 @@ fn help<'a>(app: &Launcher) -> Option<Part<'a>> {
 
 pub const REFRESH: &str = "\u{e72c}";
 
-fn refresh(app: &Launcher) -> Part<'_> {
+pub fn refresh(app: &Launcher) -> Part<'_> {
     let icon = look::label(REFRESH).size(16).font(look::ICONS);
     let press = app.may_refresh().then_some(Message::Refresh);
     let button = button(icon).padding([8, 6]).style(look::link).on_press_maybe(press);
     hint(reach(button, true), t!("view.refresh"))
 }
 
-fn game(app: &Launcher) -> Part<'_> {
-    let (label, enabled, under) = state(app);
+/// How many have the launcher open with this server, when it tells.
+fn launchers(app: &Launcher) -> Option<Part<'_>> {
+    let count = app.info.as_ref()?.launchers.filter(|count| *count > 0)?;
+    let dot = container(space()).width(10).height(10).style(look::dot);
+    let said = strong(t!("layouts.launchers_open", count), 13.0).wrapping(Wrapping::None);
+    let said = row![dot, said].spacing(8).align_y(Alignment::Center);
+    Some(container(said).padding([5, 11]).style(look::open).into())
+}
+
+/// The window's main button.
+pub fn main_button<'a>(label: String, enabled: bool) -> Part<'a> {
     let main = button(center(strong(label, 21.0)))
         .width(Length::Fill)
         .height(Length::Fixed(if enabled { 58.0 } else { 62.0 }))
@@ -529,22 +696,25 @@ fn game(app: &Launcher) -> Part<'_> {
         .on_press_maybe(enabled.then_some(Message::Main));
     let raised = container(space()).width(Length::Fill).height(4.0);
     let raised = enabled.then(|| raised.style(look::filled(look::RAISED)));
-    let main = column![reach(main, enabled)].push(raised);
-    let mut side = column![main].spacing(10).height(Length::Fill);
-    if app.busy() {
+    column![reach(main, enabled)].push(raised).into()
+}
+
+fn bar(app: &Launcher) -> Option<Part<'_>> {
+    app.busy().then(|| {
         let done = app.progress.done.load(Ordering::Relaxed) as f32;
         let total = app.progress.total.load(Ordering::Relaxed).max(1) as f32;
-        side = side.push(progress_bar(0.0..=total, done).girth(8).style(look::bar));
-    }
-    let under = container(words(under, 15.0, look::INK_2)).padding([5, 0]).width(Length::Fill);
-    side = side.push(row![under].push(app.server.is_some().then(|| refresh(app))).spacing(10));
-    if app.signing_up && app.asks_name() {
-        side = side.push(words(t!("view.make_the_account_on_the_website"), 14.0, look::MARK));
-    }
-    if matches!(app.files, Files::Fetching) {
+        progress_bar(0.0..=total, done).girth(8).style(look::bar).into()
+    })
+}
+
+/// What goes on beside the line under the main button, the ban too where it has no place of its own.
+pub fn going(app: &Launcher, bare: bool) -> Vec<Part<'_>> {
+    let mut all: Vec<Part> = Vec::new();
+    all.extend(bar(app));
+    if matches!(app.files, Files::Fetching) && !bare {
         let file = files::lock(&app.progress.file).clone();
         let name = file.rsplit('/').next().unwrap_or_default();
-        side = side.push(words(look::short(name, 44), 13.0, look::INK_2));
+        all.push(words(look::short(name, 44), 13.0, look::INK_2).into());
     }
     let next = match app.ahead.state {
         ahead::State::Getting => {
@@ -558,27 +728,63 @@ fn game(app: &Launcher) -> Part<'_> {
         ahead::State::Done => Some(t!("view.the_next_version_is_here").to_owned()),
         ahead::State::Idle | ahead::State::Failed => None,
     };
-    side = side.push(next.map(|next| words(next, 13.0, look::INK_2)));
-    let plays = app.info.as_ref().map(|info| {
-        let small = |text| words(text, 12.0, look::INK_2);
-        let server = info.version.as_ref().map(|version| t!("view.server_version", version));
-        let client = app.client_version.as_ref();
-        let client = client.map(|version| t!("view.client_version", version));
-        let build = t!("view.game_build", build = info.build);
-        column![].push(server.map(small)).push(client.map(small)).push(small(build))
-    });
-    let foot = row![].push(plays).push(space::horizontal());
-    let foot = foot.push(link(t!("view.settings"), Message::OpenSettings)).align_y(Alignment::End);
-    let mended = (app.mended > 0).then(|| {
+    all.extend(next.map(|next| words(next, 13.0, look::INK_2).into()));
+    if app.mended > 0 {
         let count = app.mended;
-        words(many!(count, "view.damaged_files_were_replaced", count), 14.0, look::INK)
-    });
-    side.push(mended)
-        .push(trouble(app, Place::Files))
-        .push(help(app))
-        .push(trouble(app, Place::Server))
+        let said = many!(count, "view.damaged_files_were_replaced", count);
+        all.push(words(said, 14.0, look::INK).into());
+    }
+    all.extend(trouble(app, Place::Files));
+    all.extend(help(app));
+    all.extend(trouble(app, Place::Server));
+    all
+}
+
+/// What the server, the game and its client are, as far as they are known.
+fn told_versions(app: &Launcher) -> Vec<String> {
+    let Some(info) = &app.info else { return Vec::new() };
+    let server = info.version.as_ref().map(|version| t!("view.server_version", version));
+    let client = app.client_version.as_ref();
+    let client = client.map(|version| t!("view.client_version", version));
+    let build = t!("view.game_build", build = info.build);
+    server.into_iter().chain(client).chain([build]).collect()
+}
+
+/// The versions under each other.
+pub fn versions(app: &Launcher) -> Part<'_> {
+    let all = told_versions(app).into_iter().map(|text| words(text, 12.0, look::INK_2).into());
+    column![].push(launchers(app)).push(iced::widget::column(all)).spacing(12).into()
+}
+
+/// The versions in one line.
+pub fn versions_line(app: &Launcher) -> Part<'_> {
+    let all = words(told_versions(app).join("  \u{b7}  "), 12.0, look::INK_2);
+    row![].push(launchers(app)).push(all).spacing(18).align_y(Alignment::Center).into()
+}
+
+/// The launcher's own version, for the top right corner.
+pub fn own_version<'a>() -> Part<'a> {
+    words(t!("view.version", version = VERSION), 13.0, look::INK_2).into()
+}
+
+fn game(app: &Launcher) -> Part<'_> {
+    let (label, enabled, under) = state(app);
+
+    let under = container(words(under, 15.0, look::INK_2)).padding([5, 0]).width(Length::Fill);
+    let under = row![under].push(app.server.is_some().then(|| refresh(app))).spacing(10);
+    let why = app
+        .is_banned()
+        .then(|| link(t!("network.see_why"), Message::Network(network::Message::WhyBanned)));
+    let told = (app.signing_up && app.asks_name())
+        .then(|| words(t!("view.make_the_account_on_the_website"), 14.0, look::MARK));
+    column![main_button(label.to_owned(), enabled), under]
+        .push(why)
+        .push(told)
+        .extend(going(app, false))
         .push(space::vertical())
-        .push(foot)
+        .push(versions(app))
+        .spacing(10)
+        .height(Length::Fill)
         .into()
 }
 
@@ -612,7 +818,28 @@ fn choice<'a, T: Copy + PartialEq>(
     pick: fn(T) -> Message,
 ) -> Part<'a> {
     let all = all.iter().map(|&(label, one)| tab(label, now == one, pick(one)));
-    column![words(said, 13.0, look::INK_2), row(all).spacing(6).wrap()].spacing(4).into()
+    block(said, row(all).spacing(6).wrap())
+}
+
+/// A part of the settings in a frame of its own, under its name.
+pub fn block<'a>(name: &'a str, part: impl Into<Part<'a>>) -> Part<'a> {
+    let whole = column![strong(name, 15.0), part.into()].spacing(10);
+    container(whole).padding([14, 16]).width(Length::Fill).style(look::block).into()
+}
+
+pub fn rule<'a>() -> Part<'a> {
+    container(space()).width(Length::Fill).height(1).style(look::filled(look::LINE)).into()
+}
+
+fn tick<'a>(label: String, on: bool, press: Option<fn(bool) -> Message>) -> Part<'a> {
+    let tick = checkbox(on)
+        .label(label)
+        .on_toggle_maybe(press)
+        .size(18)
+        .text_size(15)
+        .style(look::check)
+        .font(look::font());
+    reach(tick, true)
 }
 
 #[cfg(windows)]
@@ -635,7 +862,43 @@ fn languages(app: &Launcher) -> Part<'_> {
         reach(button.on_press(Message::Language(Some(one))), true)
     });
     let all = row![windows].extend(all).spacing(6).wrap();
-    column![words(t!("view.language"), 13.0, look::INK_2), all].spacing(4).into()
+    block(t!("view.language"), all)
+}
+
+/// How the window looks: the ways that the launcher has, then the player's own.
+fn looks(app: &Launcher) -> Part<'_> {
+    let layouts = [
+        (t!("layouts.cards"), Layout::Cards),
+        (t!("layouts.side"), Layout::Side),
+        (t!("layouts.bar"), Layout::Bar),
+        (t!("layouts.classic"), Layout::Classic),
+    ];
+    let shades = [
+        (as_system(), Shade::Windows),
+        (t!("view.dark"), Shade::Dark),
+        (t!("view.light"), Shade::Light),
+    ];
+    let sizes = [
+        (t!("view.normal"), TextSize::Normal),
+        (t!("view.large"), TextSize::Large),
+        (t!("view.larger"), TextSize::Larger),
+    ];
+    let mut themes = vec![(t!("view.automatic"), Pick::Automatic), (t!("view.none"), Pick::Never)];
+    themes.extend(seasons::ALL.iter().map(|season| (season.label(), Pick::One(season))));
+    let layout = row(layouts
+        .iter()
+        .map(|&(label, one)| tab(label, app.settings.layout == one, Message::Layout(one))));
+    let stats = (app.settings.layout == Layout::Side).then(|| {
+        tick(t!("layouts.show_stats").to_owned(), app.settings.stats, Some(Message::Stats))
+    });
+    column![
+        block(t!("layouts.layout"), column![layout.spacing(6).wrap()].push(stats).spacing(12)),
+        choice(t!("view.colours"), app.settings.shade, &shades, Message::Shade),
+        choice(t!("view.text_size"), app.settings.text, &sizes, Message::Text),
+        choice(t!("view.theme"), app.settings.theme, &themes, Message::Theme),
+    ]
+    .spacing(14)
+    .into()
 }
 
 fn settings(app: &Launcher) -> Part<'_> {
@@ -648,75 +911,34 @@ fn settings(app: &Launcher) -> Part<'_> {
         Some(asked) => move_question(asked),
         None => row![choose, check].spacing(10).into(),
     };
-    let shades = [
-        (as_system(), Shade::Windows),
-        (t!("view.dark"), Shade::Dark),
-        (t!("view.light"), Shade::Light),
-    ];
-    let sizes = [
-        (t!("view.normal"), TextSize::Normal),
-        (t!("view.large"), TextSize::Large),
-        (t!("view.larger"), TextSize::Larger),
-    ];
-    let mut parts = column![
-        column![
-            caption(t!("view.game_folder")),
-            words(app.folder().display().to_string(), 15.0, look::INK)
-        ],
-        folder,
-    ]
-    .push(trouble(app, Place::Files))
-    .push(choice(t!("view.colours"), app.settings.shade, &shades, Message::Shade))
-    .push(choice(t!("view.text_size"), app.settings.text, &sizes, Message::Text))
-    .push(languages(app));
-    let mut themes = vec![(t!("view.automatic"), Pick::Automatic), (t!("view.none"), Pick::Never)];
-    themes.extend(seasons::ALL.iter().map(|season| (season.label(), Pick::One(season))));
-    parts = parts.push(choice(t!("view.theme"), app.settings.theme, &themes, Message::Theme));
-    let discord = app.info.as_ref().filter(|info| info.discord_app.is_some()).map(|info| {
-        let tick = checkbox(app.settings.discord)
-            .label(t!("view.show_playing_on_on_discord", name = look::short(&info.name, 40)))
-            .on_toggle(Message::Discord)
-            .size(18)
-            .text_size(15)
-            .style(look::check)
-            .font(look::font());
-        reach(tick, true)
-    });
-    parts = parts.push(discord);
-    let ahead = checkbox(app.settings.ahead)
-        .label(t!("view.download_the_next_version_ahead"))
-        .on_toggle(Message::Ahead)
-        .size(18)
-        .text_size(15)
-        .style(look::check)
-        .font(look::font());
+    let place = words(app.folder().display().to_string(), 15.0, look::INK);
+    let folder = column![place, folder].push(trouble(app, Place::Files)).spacing(10);
+    let mut parts = column![block(t!("view.game_folder"), folder), languages(app)];
+
     let files = app.info.as_ref().is_some_and(|info| info.files.is_some());
-    parts = parts.push(files.then(|| reach(ahead, true)));
-    let size = app.upscalers.map(look::size);
-    let label = match &size {
-        Some(size) => t!("view.get_the_upscaling_files_with_size", size),
-        None => t!("view.get_the_upscaling_files").to_owned(),
-    };
-    let upscalers = checkbox(!app.settings.no_upscalers)
-        .label(label)
-        .on_toggle_maybe(app.may_upscale().then_some(Message::Upscalers))
-        .size(18)
-        .text_size(15)
-        .style(look::check)
-        .font(look::font());
-    let offered = files && (size.is_some());
-    parts = parts.push(offered.then(|| reach(upscalers, true)));
-    let pings = checkbox(!app.settings.no_ping)
-        .label(t!("servers.show_the_ping"))
-        .on_toggle(Message::Pings)
-        .size(18)
-        .text_size(15)
-        .style(look::check)
-        .font(look::font());
-    parts = parts.push(app.servers.is_there().then(|| reach(pings, true)));
+    let discord = app.info.as_ref().filter(|info| info.discord_app.is_some()).map(|info| {
+        let label = t!("view.show_playing_on_on_discord", name = look::short(&info.name, 40));
+        tick(label, app.settings.discord, Some(Message::Discord))
+    });
+    let ahead = files.then(|| {
+        let label = t!("view.download_the_next_version_ahead").to_owned();
+        tick(label, app.settings.ahead, Some(Message::Ahead))
+    });
+    let upscalers = app.upscalers.filter(|_| files).map(|size| {
+        let label = t!("view.get_the_upscaling_files_with_size", size = look::size(size));
+        let press = app.may_upscale().then_some(Message::Upscalers as fn(bool) -> Message);
+        tick(label, !app.settings.no_upscalers, press)
+    });
+    let pings = app.servers.is_there().then(|| {
+        let label = t!("servers.show_the_ping").to_owned();
+        tick(label, !app.settings.no_ping, Some(Message::Pings))
+    });
+    let options: Vec<Part> = [discord, ahead, upscalers, pings].into_iter().flatten().collect();
+    if !options.is_empty() {
+        let options = Column::with_children(options).spacing(12);
+        parts = parts.push(block(t!("view.options"), options));
+    }
     if let Some(server) = &app.server {
-        parts = parts
-            .push(column![caption(t!("view.server")), words(server.as_str(), 15.0, look::INK)]);
         let switch = app.may_switch();
         let added = !app.settings.added.is_empty();
         let add = plain(t!("view.add_a_server"), switch.then_some(Message::AddServer(true)));
@@ -726,11 +948,15 @@ fn settings(app: &Launcher) -> Part<'_> {
             let press = (free && switch).then_some(Message::LeaveServer);
             plain_as("leave".into(), label, press)
         });
-        parts = parts.push(row![add].push(leave).spacing(10));
         let told = t!("view.removing_a_server_signs_out_its");
-        parts = parts.push((added && app.may_leave()).then(|| caption(told)));
+        let part = column![words(server.as_str(), 15.0, look::INK)]
+            .push(row![add].push(leave).spacing(10))
+            .push((added && app.may_leave()).then(|| caption(told)))
+            .spacing(10);
+        parts = parts.push(block(t!("view.server"), part));
     }
-    parts = parts.push(libre());
+    let made = container(libre()).padding([14, 16]).width(Length::Fill).style(look::block);
+    parts = parts.push(made);
     let said = if app.copied {
         t!("view.the_details_are_copied_paste_them")
     } else {
@@ -738,16 +964,27 @@ fn settings(app: &Launcher) -> Part<'_> {
     };
     let takes = app.info.as_ref().is_some_and(|info| info.bug_reports);
     let report = Some(Message::Bug(bug::Message::Open));
-    let foot = column![
-        caption(said),
+    let looks_shown = app.appearance.shown;
+    let about = || {
         row![plain(t!("view.copy_details"), Some(Message::CopyDetails))]
             .push(takes.then(|| plain(t!("view.report_a_problem"), report)))
-            .push(space::horizontal())
-            .push(plain(t!("view.close"), Some(Message::CloseSettings)))
-            .spacing(10),
+            .spacing(10)
+    };
+    let foot = row![]
+        .push((!looks_shown).then(about))
+        .push(space::horizontal())
+        .push(plain(t!("view.close"), Some(Message::CloseSettings)));
+    let foot = column![].push((!looks_shown).then(|| caption(said))).push(foot).spacing(8);
+    let show = |shown| Message::Appearance(appearance::Message::Show(shown));
+    let tabs = row![
+        tab(t!("appearance.general"), !looks_shown, show(false)),
+        tab(t!("appearance.appearance"), looks_shown, show(true)),
     ];
-    // Room for the ring around the first and the last of them.
-    let parts = parts.spacing(14).padding(iced::Padding::from([5, 5]).right(18));
+    let page: Part = if looks_shown {
+        appearance::view(app, || looks(app))
+    } else {
+        appearance::rolls(parts.spacing(12))
+    };
     let card = column![
         row![
             strong(t!("view.settings"), 20.0),
@@ -755,17 +992,20 @@ fn settings(app: &Launcher) -> Part<'_> {
             words(t!("view.version", version = VERSION), 13.0, look::INK_2),
         ]
         .align_y(Alignment::Center),
-        scrollable(parts).style(look::scroll).width(Length::Fill).height(Length::Fill),
-        foot.spacing(8),
-    ];
+        tabs.spacing(6),
+        rule(),
+    ]
+    .push(appearance::sections(app))
+    .push(page)
+    .push(rule())
+    .push(appearance::way_back(app))
+    .push(foot);
     let card = container(card.spacing(12))
         .id(keys::OVER)
         .padding(24)
-        .width(Length::Fixed(620.0))
+        .width(Length::Fixed(772.0))
         .height(Length::Fill)
-        .max_height(730)
+        .max_height(800)
         .style(look::dialog);
-    let dim = |_: &iced::Theme| look::painted(Color { a: 0.65, ..Color::BLACK });
-    let behind = center(opaque(card)).padding(24).style(dim);
-    opaque(mouse_area(behind).on_press(Message::CloseSettings))
+    appearance::over(app, card)
 }

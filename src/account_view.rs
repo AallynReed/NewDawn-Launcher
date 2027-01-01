@@ -1,16 +1,24 @@
 //! The Account tab as the window draws it.
 
 use iced::widget::image::FilterMethod;
-use iced::widget::{Column, center, column, container, image, row, scrollable, space, text_input};
+use iced::widget::text::Wrapping;
+use iced::widget::{
+    Column, Row, button, center, column, container, image, row, scrollable, space, text_input,
+};
 use iced::{Alignment, Length};
 
 use crate::account::{
-    self, About, Act, Device, Field, Free, Grant, Message as Do, Page, SettingUp, Spot,
+    self, About, Act, Device, Field, Free, Grant, Message as Do, Page, Reached, SettingUp, Spot,
 };
 use crate::app::{Launcher, Message};
+use crate::faces::face;
+use crate::keys::reach;
 use crate::look::{self, strong, words};
 use crate::server::ServerInfo;
-use crate::view::{Part, eye, hint, link, plain, plain_as, tab};
+use crate::settings::Order;
+use crate::tabs::Heading;
+use crate::view::{Part, eye, hint, link, plain, plain_as, rule, tab};
+use crate::{network, network_account};
 
 fn send(message: Do) -> Message {
     Message::Account(message)
@@ -24,8 +32,25 @@ pub fn view(app: &Launcher) -> Part<'_> {
         );
     };
     if !page.codes.is_empty() {
-        return codes(page);
+        let (kept, copy) = (send(Do::CodesKept), send(Do::CopyCodes));
+        return codes(&page.codes, page.said.as_deref(), page.copied, kept, copy);
     }
+    if let Some(codes) = network_account::kept_codes(&page.own) {
+        return codes;
+    }
+    let own = app.own_shown();
+    let of = page.of.as_deref().filter(|_| own.is_none());
+    let body = match own {
+        Some(user) => network_account::view(app, user),
+        None => character(app, info),
+    };
+    let parts = row![].push(whose(app, of)).push(body).spacing(20).height(Length::Fill);
+    column![].push(sorts(app)).push(parts).spacing(14).padding([16, 28]).into()
+}
+
+/// The page of an account on the server.
+fn character<'a>(app: &'a Launcher, info: &ServerInfo) -> Part<'a> {
+    let page = &app.account;
     if !info.account || page.absent {
         let said = t!("account_view.this_servers_account_page_is_on");
         let site =
@@ -43,35 +68,128 @@ pub fn view(app: &Launcher) -> Part<'_> {
     };
     let said = page.said.as_ref().map(|said| note(words(said.as_str(), 14.0, look::INK).into()));
     let notes = column![said, under(page, Act::Show)].spacing(8);
-    column![whose(app, of), notes, body].spacing(10).padding([16, 28]).into()
+    let close = page.is_signed_in().then(|| {
+        let close = link(t!("account_view.close_the_account"), send(Do::Leave));
+        container(close).align_right(Length::Fill)
+    });
+    column![notes, body].push(close).spacing(6).width(Length::Fill).into()
 }
 
 fn middle(part: Part<'_>) -> Part<'_> {
     center(part).padding(28).into()
 }
 
-fn note(part: Part<'_>) -> Part<'_> {
+pub fn note(part: Part<'_>) -> Part<'_> {
     container(part).padding([8, 14]).width(Length::Fill).style(look::filled(look::LIT)).into()
 }
 
-/// Whose account the tab shows.
-fn whose<'a>(app: &'a Launcher, of: &'a str) -> Part<'a> {
-    let mut names = app.accounts();
-    if !names.contains(&of) {
-        names.push(of);
+/// The accounts to look at, when there are several: each Network account with its characters
+/// below, or the server's own.
+fn whose<'a>(app: &'a Launcher, of: Option<&'a str>) -> Option<Part<'a>> {
+    let mut names = app.sorted();
+    names.extend(app.account.of.as_deref().filter(|of| !names.contains(of)));
+    let users = app.networks_here();
+    if users.is_empty() && names.len() < 2 {
+        return None;
     }
-    let mut tabs = row![].spacing(6);
-    for name in names {
-        tabs = tabs.push(tab(app.label(name), name == of, send(Do::Of(name.to_owned()))));
+    let mut all = column![].spacing(6);
+    for user in users {
+        all = all.push(network_tile(app, user));
+        let (theirs, others) = names.into_iter().partition(|name| {
+            let player = app.player_of(name);
+            player.as_deref() == Some(user)
+        });
+        names = others;
+        let theirs: Vec<&str> = theirs;
+        all = all.extend(theirs.into_iter().map(|name| {
+            let indent = iced::Padding::ZERO.left(14);
+            container(character_tile(app, name, of == Some(name))).padding(indent).into()
+        }));
     }
-    let bar = scrollable::Scrollbar::new().width(4).scroller_width(4);
-    let tabs = scrollable(tabs).direction(scrollable::Direction::Horizontal(bar));
-    let close = app
-        .account
-        .is_signed_in()
-        .then(|| link(t!("account_view.close_the_account"), send(Do::Leave)));
-    let whole = row![container(tabs).width(Length::Fill)].push(close).spacing(16);
-    whole.align_y(Alignment::Center).into()
+    let all = all.extend(names.into_iter().map(|name| character_tile(app, name, of == Some(name))));
+    let all = scrollable(all.padding(iced::Padding::from(4).right(14))).style(look::scroll);
+    Some(container(all).width(234).into())
+}
+
+fn listed<'a>(whole: impl Into<Part<'a>>, lit: bool, press: Message) -> Part<'a> {
+    let press =
+        button(whole).padding([6, 8]).width(Length::Fill).style(look::tile(lit)).on_press(press);
+    reach(press, true)
+}
+
+fn network_tile<'a>(app: &'a Launcher, user: &str) -> Part<'a> {
+    let most = app.characters(user);
+    let under = match most {
+        Some((has, most)) => t!("network.characters", has, most),
+        None => network::hidden(user),
+    };
+    let label = column![
+        strong(t!("network.title"), 15.0).wrapping(Wrapping::None),
+        words(under, 12.0, look::INK_2).wrapping(Wrapping::None),
+    ];
+    let label = container(label).padding([3, 4]).width(Length::Fill).clip(true);
+    let press = Message::Own(network_account::Message::Show(user.to_owned()));
+    listed(label, app.own_shown() == Some(user), press)
+}
+
+fn character_tile<'a>(app: &'a Launcher, name: &str, lit: bool) -> Part<'a> {
+    let label = look::label(app.label(name)).size(15).wrapping(Wrapping::None);
+    let label = column![label].push(app.reached(name).map(|reached| {
+        let said = match app.settings.order {
+            Order::Time => played(reached.seconds),
+            _ => ranks(reached),
+        };
+        words(said, 12.0, look::INK_2).wrapping(Wrapping::None)
+    }));
+    let label = container(label).width(Length::Fill).clip(true);
+    let whole = row![face(app, name, 32.0), label].spacing(12).align_y(Alignment::Center);
+    listed(whole, lit, send(Do::Of(name.to_owned())))
+}
+
+/// What the accounts can be sorted by, when there are several.
+fn sorts(app: &Launcher) -> Option<Part<'_>> {
+    let all = [
+        (t!("account_view.as_added"), Order::Added),
+        (t!("account_view.name"), Order::Name),
+        (t!("account_view.power_rank"), Order::Power),
+        (t!("account_view.mastery_rank"), Order::Mastery),
+        (t!("account_view.time_played"), Order::Time),
+    ];
+    let now = app.settings.order;
+    let all = all.map(|(label, one)| tab(label, now == one, Message::Order(one)));
+    let said = container(words(t!("account_view.sort_by"), 13.0, look::INK_2)).padding([8, 6]);
+    let all = row![said].extend(all).spacing(4).wrap();
+    (app.accounts().len() > 1).then(|| all.into())
+}
+
+/// The ranks of an account in a few letters.
+fn ranks(reached: &Reached) -> String {
+    let mastery = grouped(reached.mastery);
+    match reached.power_rank {
+        Some(power) => t!("account_view.both_ranks", power = grouped(power), mastery),
+        None => t!("account_view.one_rank", mastery),
+    }
+}
+
+/// How long `seconds` of play are: in hours, as the game counts them.
+pub fn played(seconds: i64) -> String {
+    match seconds / 60 {
+        0 => t!("account_view.less_than_a_minute").to_owned(),
+        minutes @ 1..60 => many!(minutes, "account_view.minutes", count = minutes),
+        minutes => {
+            let hours = minutes / 60;
+            let count = grouped(hours);
+            many!(hours, "account_view.hours", count)
+        }
+    }
+}
+
+pub fn best_class(reached: &Reached) -> String {
+    let best = reached.best_class.as_ref();
+    best.map_or_else(
+        || t!("account_view.none").to_owned(),
+        |best| t!("account_view.class_at_level", name = best.name, level = best.level),
+    )
 }
 
 /// What went wrong with `act`, when no one field is at fault.
@@ -122,12 +240,12 @@ fn unfolds<'a>(page: &Page, act: Act, label: &'a str) -> Part<'a> {
     plain_as(act.id(), label, free.then_some(send(Do::Unfold(act))))
 }
 
-fn caption(said: &str) -> Part<'_> {
+pub fn caption(said: &str) -> Part<'_> {
     words(said, 14.0, look::INK_2).into()
 }
 
-fn section<'a>(title: &'a str, button: Option<Part<'a>>, parts: Vec<Part<'a>>) -> Part<'a> {
-    let head = row![strong(title, 17.0), space::horizontal()].push(button);
+pub fn section<'a>(title: &'a str, button: Option<Part<'a>>, parts: Vec<Part<'a>>) -> Part<'a> {
+    let head = row![container(strong(title, 17.0)).width(Length::Fill)].push(button);
     let head = head.spacing(12).align_y(Alignment::Center);
     let whole = Column::with_children(parts).spacing(10).width(Length::Fill);
     container(column![head, whole].spacing(8))
@@ -181,26 +299,29 @@ fn prompt<'a>(app: &'a Launcher, info: &ServerInfo, of: &str) -> Part<'a> {
 }
 
 /// The recovery codes, which are shown this once.
-fn codes(page: &Page) -> Part<'_> {
-    let said = page.said.as_ref().map(|said| note(words(said.as_str(), 14.0, look::INK).into()));
-    let rows = page.codes.chunks(2).map(|two| {
+pub fn codes<'a>(
+    all: &'a [String],
+    said: Option<&'a str>,
+    copied: bool,
+    kept: Message,
+    copy: Message,
+) -> Part<'a> {
+    let said = said.map(|said| note(words(said, 14.0, look::INK).into()));
+    let rows = all.chunks(2).map(|two| {
         let two = two
             .iter()
             .map(|code| container(strong(code.as_str(), 18.0)).width(Length::Fixed(260.0)).into());
         row(two).into()
     });
-    let copy = if page.copied { t!("account_view.copied") } else { t!("account_view.copy_them") };
+    let label = if copied { t!("account_view.copied") } else { t!("account_view.copy_them") };
     let about = t!("account_view.if_you_lose_your_phone_or");
     let card = column![
         strong(t!("account_view.keep_your_recovery_codes"), 20.0),
         words(about, 14.0, look::INK_2),
         Column::with_children(rows).spacing(8),
-        row![
-            plain(t!("account_view.i_have_kept_them"), Some(send(Do::CodesKept))),
-            link(copy, send(Do::CopyCodes)),
-        ]
-        .spacing(18)
-        .align_y(Alignment::Center),
+        row![plain(t!("account_view.i_have_kept_them"), Some(kept)), link(label, copy),]
+            .spacing(18)
+            .align_y(Alignment::Center),
     ];
     let card = container(card.spacing(14)).padding(24).width(Length::Fixed(580.0));
     column![said, center(card.style(look::dialog))].padding([16, 28]).into()
@@ -209,6 +330,7 @@ fn codes(page: &Page) -> Part<'_> {
 fn sections<'a>(app: &'a Launcher, info: &ServerInfo, of: &'a str, about: &'a About) -> Part<'a> {
     let page = &app.account;
     let in_game = about.playing.is_some() || app.plays(of);
+    let own = !page.by_network;
     let all = column![]
         .push(held(page, about))
         .push(overview(app, of, about))
@@ -217,11 +339,11 @@ fn sections<'a>(app: &'a Launcher, info: &ServerInfo, of: &'a str, about: &'a Ab
             None => logins(page, about),
         })
         .push(about.has("name_change").then(|| name(page, about, in_game)))
-        .push(new_password(page))
-        .push(about.two_factor_on.then(|| two_factor(page, about)))
-        .push((about.mails || about.email.is_some()).then(|| email(page, about)))
-        .push(about.public_profile.map(|public| privacy(page, public, about.off_boards)))
-        .push(apps(page, about))
+        // These are the Network account's, where one plays it.
+        .push(own.then(|| new_password(page)))
+        .push((own && about.two_factor_on).then(|| two_factor(page, about)))
+        .push((own && (about.mails || about.email.is_some())).then(|| email(page, about)))
+        .push((!about.apps.is_empty()).then(|| apps(page, about)))
         .push(about.history.as_deref().map(history))
         .push(about.has("data_download").then(|| data(page)))
         .push(about.has("account_deletion").then(|| delete(page, about)))
@@ -254,12 +376,14 @@ fn held<'a>(page: &'a Page, about: &'a About) -> Option<Part<'a>> {
     (!lines.is_empty()).then(|| note(Column::with_children(lines).spacing(6).into()))
 }
 
-fn fact<'a>(label: &'a str, fact: impl Into<Part<'a>>) -> Part<'a> {
-    column![words(label, 13.0, look::INK_2), fact.into()].width(Length::FillPortion(1)).into()
+pub fn fact<'a>(label: &'a str, fact: impl Into<Part<'a>>) -> Part<'a> {
+    let fact = column![words(label, 13.0, look::INK_2), fact.into()];
+    container(fact).padding(iced::Padding::ZERO.right(12)).width(Length::FillPortion(1)).into()
 }
 
 fn overview<'a>(app: &'a Launcher, of: &'a str, about: &'a About) -> Part<'a> {
     let ink = |said: String| -> Part<'a> { words(said, 15.0, look::INK).into() };
+    let by_network = app.account.by_network;
     let shown = app.revealed.contains(of);
     let login = if shown {
         words(of, 15.0, look::INK)
@@ -284,16 +408,34 @@ fn overview<'a>(app: &'a Launcher, of: &'a str, about: &'a About) -> Part<'a> {
     let clubs = clubs.collect::<Vec<_>>().join("; ");
     let clubs = if clubs.is_empty() { t!("account_view.none").to_owned() } else { clubs };
     let grid = column![
-        row![
-            fact(t!("account_view.in_game_name"), ink(named)),
-            fact(t!("account_view.login_name"), login),
-            fact(t!("account_view.account_number"), ink(about.number.to_string())),
-        ],
+        // Nobody uses the login name that a Network player has here.
+        row![fact(t!("account_view.in_game_name"), ink(named))]
+            .push((!by_network).then(|| fact(t!("account_view.login_name"), login)))
+            .push(fact(t!("account_view.account_number"), ink(about.number.to_string())))
+            .push(by_network.then(|| space().width(Length::FillPortion(1)))),
         row![
             fact(t!("account_view.mastery_rank"), ink(about.mastery.to_string())),
             fact(t!("account_view.credits"), ink(grouped(about.credits))),
             fact(t!("account_view.cubits"), ink(grouped(about.cubits))),
         ],
+    ];
+    let grid = grid.extend(about.reached.iter().flat_map(|reached| {
+        let none = || t!("account_view.none").to_owned();
+        let best = best_class(reached);
+        let first: Part = row![
+            fact(t!("account_view.power_rank"), ink(reached.power_rank.map_or_else(none, grouped))),
+            fact(t!("account_view.best_class"), ink(best)),
+            fact(t!("account_view.classes_played"), ink(reached.classes.to_string())),
+        ]
+        .into();
+        let second = row![
+            fact(t!("account_view.geode_mastery"), ink(grouped(reached.geode_mastery))),
+            fact(t!("account_view.time_played"), ink(played(reached.seconds))),
+            space().width(Length::FillPortion(1)),
+        ];
+        [first, second.into()]
+    }));
+    let more = column![
         row![
             fact(
                 t!("account_view.member_since"),
@@ -302,9 +444,10 @@ fn overview<'a>(app: &'a Launcher, of: &'a str, about: &'a About) -> Part<'a> {
             fact(t!("account_view.in_the_game"), now),
             fact(t!("account_view.clubs"), ink(clubs)),
         ],
-        caption(t!("account_view.mastery_rank_credits_and_cubits_are")),
+        caption(t!("account_view.these_are_as_last_saved")),
     ];
-    section(t!("account_view.overview"), None, vec![grid.spacing(10).into()])
+    let whole = column![grid.spacing(10), more.spacing(10)].spacing(10);
+    section(t!("account_view.overview"), None, vec![whole.into()])
 }
 
 /// What is signed in, each with its way out.
@@ -316,7 +459,9 @@ fn signed_in<'a>(page: &'a Page, devices: &'a [Device]) -> Part<'a> {
         parts.push(does(page, act, t!("account_view.sign_out_everywhere_now")));
     }
     parts.extend(under(page, act));
-    parts.extend(devices.iter().map(|device| device_row(page, device)));
+    let shown = if page.all_logins { devices.len() } else { FEW };
+    parts.extend(devices.iter().take(shown).map(|device| device_row(page, device)));
+    parts.extend(more(page, devices.len()));
     parts.extend(under(page, Act::End));
     section(
         t!("account_view.your_devices"),
@@ -389,6 +534,18 @@ fn capital(text: &str) -> String {
     letters.next().into_iter().flat_map(char::to_uppercase).chain(letters).collect()
 }
 
+/// How many sign-ins are listed until all are asked for.
+const FEW: usize = 3;
+
+/// The way to all `count` sign-ins, and back to the last ones.
+fn more<'a>(page: &Page, count: usize) -> Option<Part<'a>> {
+    let label = match page.all_logins {
+        true => t!("account_view.show_fewer").to_owned(),
+        false => t!("account_view.show_all", count),
+    };
+    (count > FEW).then(|| link(label, send(Do::AllLogins(!page.all_logins))))
+}
+
 fn logins<'a>(page: &'a Page, about: &'a About) -> Part<'a> {
     let act = Act::Everywhere;
     let mut parts = vec![caption(if about.logins.is_empty() {
@@ -396,18 +553,31 @@ fn logins<'a>(page: &'a Page, about: &'a About) -> Part<'a> {
     } else {
         t!("account_view.each_of_these_lets_you_in")
     })];
-    parts.extend(about.logins.iter().map(|login| {
-        let used = match login.first_used {
-            Some(at) => t!("account_view.first_used", at = when(at)),
-            None => t!("account_view.not_used_yet").to_owned(),
-        };
-        let (made, ends) = (when(login.made), when(login.ends));
-        let said = match &login.address {
-            Some(from) => t!("account_view.login_made_from", made, from, used, ends),
-            None => t!("account_view.login_made", made, used, ends),
-        };
-        words(said, 14.0, look::INK).into()
-    }));
+    let cell = |said: String, role| words(said, 14.0, role).width(Length::FillPortion(1));
+    let shown = if page.all_logins { about.logins.len() } else { FEW };
+    let mut lines = column![].spacing(7);
+    if !about.logins.is_empty() {
+        let heads = [
+            t!("account_view.login_begun"),
+            t!("account_view.login_address"),
+            t!("account_view.login_used"),
+            t!("account_view.login_ends"),
+        ];
+        let heads = heads.map(|head| cell(head.to_owned(), look::INK_2 as look::Role).into());
+        lines = lines.push(Row::with_children(heads).spacing(12));
+    }
+    for login in about.logins.iter().take(shown) {
+        let unused = || t!("account_view.not_used_yet").to_owned();
+        let line = row![
+            cell(capital(&when(login.made)), look::INK),
+            cell(login.address.clone().unwrap_or_default(), look::INK),
+            cell(capital(&login.first_used.map_or_else(unused, when)), look::INK),
+            cell(capital(&when(login.ends)), look::INK),
+        ];
+        lines = lines.push(rule()).push(line.spacing(12));
+    }
+    parts.push(lines.into());
+    parts.extend(more(page, about.logins.len()));
     if page.unfolded == Some(act) {
         parts.push(caption(t!("account_view.this_logs_you_out_of_the")));
         parts.push(does(page, act, t!("account_view.sign_out_everywhere_now")));
@@ -465,10 +635,8 @@ fn new_password(page: &Page) -> Part<'_> {
     let act = Act::Password;
     let mut parts = Vec::new();
     if page.unfolded == Some(act) {
-        if !page.by_network {
-            let label = t!("account_view.password_now");
-            parts.push(field(page, Field::Password, label.into(), "", act));
-        }
+        let label = t!("account_view.password_now");
+        parts.push(field(page, Field::Password, label.into(), "", act));
         parts.push(field(
             page,
             Field::New,
@@ -631,54 +799,8 @@ fn email<'a>(page: &'a Page, about: &'a About) -> Part<'a> {
     section(t!("account_view.email"), about.mails.then(|| unfolds(page, act, label)), parts)
 }
 
-/// What others see of the player outside the game.
-fn privacy(page: &Page, public: bool, off: bool) -> Part<'_> {
-    let (profile, boards) = (Act::Profile(!public), Act::OffBoards(!off));
-    let shown = if public {
-        t!("account_view.anyone_may_see_your_profile")
-    } else {
-        t!("account_view.nobody_else_sees_your_profile")
-    };
-    let listed = if off {
-        t!("account_view.public_leaderboards_leave_you_off")
-    } else {
-        t!("account_view.public_leaderboards_show_you")
-    };
-    let line = |id, said, act, label| {
-        row![
-            container(caption(said)).width(Length::Fill),
-            plain_as(String::from(id), label, page.may(act).then_some(send(Do::Do(act))))
-        ]
-        .spacing(16)
-        .align_y(Alignment::Center)
-        .into()
-    };
-    let mut parts = vec![
-        caption(t!("account_view.your_profile_is_your_in_game")),
-        line(
-            "account-profile",
-            shown,
-            profile,
-            if public { t!("account_view.hide_it") } else { t!("account_view.show_it_to_anyone") },
-        ),
-        line(
-            "account-boards",
-            listed,
-            boards,
-            if off { t!("account_view.put_me_on_them") } else { t!("account_view.leave_me_off") },
-        ),
-    ];
-    parts.extend(under(page, profile));
-    parts.extend(under(page, boards));
-    section(t!("account_view.privacy"), None, parts)
-}
-
 fn apps<'a>(page: &'a Page, about: &'a About) -> Part<'a> {
-    let mut parts = vec![caption(if about.apps.is_empty() {
-        t!("account_view.no_app_may_read_your_data")
-    } else {
-        t!("account_view.you_let_these_apps_read_your")
-    })];
+    let mut parts = vec![caption(t!("account_view.you_let_these_apps_read_your"))];
     parts.extend(about.apps.iter().map(|grant| app_row(page, grant)));
     section(t!("account_view.apps"), None, parts)
 }
@@ -811,7 +933,7 @@ fn span(seconds: i64) -> String {
 }
 
 /// `n` with its thousands apart.
-fn grouped(n: i64) -> String {
+pub fn grouped(n: i64) -> String {
     let digits = n.max(0).to_string();
     let mut out = String::new();
     for (at, digit) in digits.chars().enumerate() {
@@ -824,8 +946,8 @@ fn grouped(n: i64) -> String {
 }
 
 /// The tab itself, once the server has answered.
-pub fn heading(app: &Launcher) -> Option<Part<'_>> {
-    app.info.as_ref().map(|_| tab(t!("account_view.account"), app.account.open, send(Do::Show)))
+pub fn heading(app: &Launcher) -> Option<Heading> {
+    app.info.as_ref().map(|_| (t!("account_view.account"), app.account.open, send(Do::Show)))
 }
 
 #[cfg(test)]
@@ -848,5 +970,10 @@ mod tests {
             assert_eq!(beside(1_000_000_000 + at, 1_000_000_000), text);
         }
         assert_eq!([0, 1234, 1_234_567].map(grouped), ["0", "1,234", "1,234,567"]);
+        let long = [59, 60, 59 * 60, 3600, 1_234_567 * 3600].map(played);
+        assert_eq!(
+            long,
+            ["less than a minute", "1 minute", "59 minutes", "1 hour", "1,234,567 hours"]
+        );
     }
 }

@@ -8,22 +8,28 @@ mod account_view;
 mod ahead;
 mod apart;
 mod app;
+mod appearance;
 mod banner;
 mod bug;
+mod changes;
 mod discord;
 mod explorer;
+mod faces;
 mod files;
 mod home;
 mod install;
 mod kept;
 mod keys;
+mod layouts;
 #[cfg(target_os = "linux")]
 mod linux;
 mod log;
 mod look;
+mod measure;
 mod mods;
 mod moving;
 mod network;
+mod network_account;
 mod one;
 mod pc;
 mod play;
@@ -39,6 +45,7 @@ mod tabs;
 mod uninstall;
 mod update;
 mod view;
+mod wheel;
 #[cfg(target_os = "linux")]
 mod x11;
 

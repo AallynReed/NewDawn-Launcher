@@ -7,10 +7,11 @@ use std::os::windows::process::CommandExt;
 use std::process::Command;
 
 use iced::{Point, Rectangle, Size};
+use sha2::{Digest, Sha256};
 #[cfg(windows)]
 use winreg::RegKey;
 #[cfg(windows)]
-use winreg::enums::HKEY_CURRENT_USER;
+use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
 
 #[cfg(windows)]
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -32,6 +33,28 @@ pub fn powershell(script: &str, given: &[(&str, &std::ffi::OsStr)]) -> Result<St
 }
 
 /// Whether Windows shows apps in light colours.
+/// What the system names this PC by, which never leaves it.
+fn machine() -> Option<String> {
+    #[cfg(windows)]
+    let id = RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey(r"SOFTWARE\Microsoft\Cryptography")
+        .and_then(|key| key.get_value::<String, _>("MachineGuid"));
+    #[cfg(not(windows))]
+    let id = std::fs::read_to_string("/etc/machine-id");
+    id.ok().map(|id| id.trim().to_owned()).filter(|id| id.len() >= 32)
+}
+
+/// The mark by which the server with the address `login` knows this PC again: a hash that no other
+/// server gets, and that says nothing else of the PC.
+pub fn mark(login: &str) -> Option<String> {
+    Some(marked(login, &machine()?))
+}
+
+fn marked(login: &str, machine: &str) -> String {
+    let text = format!("newdawn-pc\n{}\n{machine}", login.trim_end_matches('/'));
+    Sha256::digest(text).iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 #[cfg(windows)]
 pub fn is_light() -> bool {
     let place = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
@@ -155,6 +178,17 @@ pub fn back_on_screen(at: Point, size: Size, screens: &[Rectangle]) -> Option<Po
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_server_gets_a_mark_of_its_own() {
+        let id = "0123456789abcdef0123456789abcdef";
+        let one = marked("https://a.example.org", id);
+        assert_eq!(one.len(), 64);
+        assert_eq!(one, marked("https://a.example.org/", id));
+        assert_ne!(one, marked("https://b.example.org", id));
+        assert_ne!(one, marked("https://a.example.org", "another"));
+        assert!(!one.contains(&id[..8]));
+    }
 
     #[test]
     fn a_window_comes_back_when_its_screen_is_gone() {

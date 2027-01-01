@@ -14,6 +14,8 @@ use sha2::{Digest, Sha256};
 use ureq::Agent;
 use zeroize::Zeroizing;
 
+use crate::account::Other;
+use crate::pc;
 use crate::server::{self, ServerInfo};
 use crate::texts::language;
 
@@ -30,6 +32,10 @@ const TICKET_MAX: u64 = 16 * 1024;
 const CODE: &str = "X-LibreTRV-Code";
 /// The header of a refusal that ends a kept sign-in.
 const ENDED: &str = "X-LibreTRV-Ended";
+/// The header of a refusal of a Network player who is banned there.
+const BANNED: &str = "X-LibreTRV-Banned";
+/// The header of a refusal that names the field at fault.
+const FIELD: &str = "X-LibreTRV-Field";
 const TICKET_PREFIX: &str = "sign-in-";
 
 /// How long the ticket's file stays for a game that is slow to start.
@@ -50,13 +56,24 @@ pub struct SignedIn {
     pub ticket: Ticket,
     /// What signs in next time in place of the password, when the player keeps the sign-in.
     pub token: Option<Zeroizing<String>>,
+    /// All that a Network player has there, this one too, when the server tells.
+    pub characters: Option<Vec<Character>>,
+}
+
+/// One of the accounts of a Network player on a server.
+#[derive(Clone, Deserialize)]
+pub struct Character {
+    pub name: String,
+    #[serde(default)]
+    pub shown: Option<String>,
 }
 
 #[cfg(test)]
 impl SignedIn {
     pub fn made_up(name: &str, shown: Option<&str>) -> Self {
         let (name, shown) = (name.to_owned(), shown.map(str::to_owned));
-        Self { name, shown, ticket: Ticket(Zeroizing::new("t".into())), token: None }
+        let ticket = Ticket(Zeroizing::new("t".into()));
+        Self { name, shown, ticket, token: None, characters: None }
     }
 }
 
@@ -68,6 +85,39 @@ struct Answer {
     ticket: Zeroizing<String>,
     #[serde(default)]
     token: Option<Zeroizing<String>>,
+    #[serde(default)]
+    characters: Option<Vec<Character>>,
+}
+
+/// What a server says of the ban of a player of the Network.
+#[derive(Clone, Default, Deserialize)]
+pub struct Ban {
+    pub banned: bool,
+    /// Why, when an admin wrote it for the player.
+    #[serde(default)]
+    pub told: Option<String>,
+    /// When it ends; none for good.
+    #[serde(default)]
+    pub ends: Option<String>,
+}
+
+/// Asks the server about the ban of the player whose `pass` it is; none from one that says nothing.
+pub fn ban(agent: &Agent, info: &ServerInfo, pass: &str) -> Option<Ban> {
+    let said = post(agent, info, "network/ban", &[("pass", pass)]).ok()?;
+    if said.status == 200 { serde_json::from_str(&said.text).ok() } else { None }
+}
+
+/// Asks the server what each character of the player whose `pass` it is has reached; none from one
+/// that says nothing.
+pub fn characters(agent: &Agent, info: &ServerInfo, pass: &str) -> Vec<Other> {
+    #[derive(Deserialize)]
+    struct All {
+        characters: Vec<Other>,
+    }
+    let said = post(agent, info, "network/characters", &[("pass", pass)]);
+    let all = said.ok().filter(|said| said.status == 200);
+    let all = all.and_then(|said| serde_json::from_str::<All>(&said.text).ok());
+    all.map_or_else(Vec::new, |all| all.characters)
 }
 
 /// Why a sign-in failed.
@@ -77,6 +127,10 @@ pub enum Refused {
     Told(String),
     /// The kept sign-in works no longer.
     Ended(String),
+    /// The player is banned there.
+    Banned(String),
+    /// The account cannot have the In-Game Name.
+    Name(String),
     /// The password is right and the account asks for a code too, which the server mails or an app
     /// shows.
     /// `wrong` when one was sent and refused.
@@ -119,6 +173,8 @@ pub enum Entered {
     New {
         claim: String,
         new: Option<String>,
+        /// Whether the server takes the In-Game Name of a new one.
+        names: bool,
     },
 }
 
@@ -126,6 +182,24 @@ pub enum Entered {
 struct NewHere {
     claim: String,
     new: Option<String>,
+    /// An older server does not say.
+    #[serde(default)]
+    names: bool,
+}
+
+/// What a server says about an In-Game Name.
+#[derive(Clone, Deserialize)]
+pub struct Named {
+    /// Why it cannot be had; none when it is free.
+    pub why: Option<String>,
+    /// Free names like it.
+    pub others: Vec<String>,
+}
+
+/// Asks the server whether the player of the `claim` can have the In-Game Name `name`.
+pub fn is_free(agent: &Agent, info: &ServerInfo, claim: &str, name: &str) -> Option<Named> {
+    let said = post(agent, info, "network/free", &[("claim", claim), ("name", name)]).ok()?;
+    if said.status == 200 { serde_json::from_str(&said.text).ok() } else { None }
 }
 
 pub fn ask_network(
@@ -134,16 +208,22 @@ pub fn ask_network(
     what: &str,
     form: &[(&str, &str)],
 ) -> Result<Entered, Refused> {
-    let (status, text, code, _) = post(agent, info, what, form)?;
+    let Said { status, text, code, banned, name, .. } = post(agent, info, what, form)?;
     if status == 202 {
         let new: Option<NewHere> = serde_json::from_str(&text).ok();
         let unread = || Refused::Failed(t!("play.the_servers_answer_cannot_be_used").into());
-        return new.map(|NewHere { claim, new }| Entered::New { claim, new }).ok_or_else(unread);
+        return new
+            .map(|NewHere { claim, new, names }| Entered::New { claim, new, names })
+            .ok_or_else(unread);
     }
-    // 409: somebody has that account already. 410: it took too long.
-    let read = read_answer(if matches!(status, 409 | 410) { 403 } else { status }, &text);
+    // 404: the character is not this player's. 409: somebody has that account already, or the player
+    // has too many. 410: it took too long.
+    let read = read_answer(if matches!(status, 404 | 409 | 410) { 403 } else { status }, &text);
     match (read, code) {
         (Ok(signed), _) => Ok(Entered::In(signed)),
+        (Err(Refused::Told(why)), _) if banned => Err(Refused::Banned(why)),
+        (Err(Refused::Told(why)), _) if name => Err(Refused::Name(why)),
+        (Err(Refused::Told(why)), _) if status == 404 => Err(Refused::Ended(why)),
         (Err(Refused::Told(why)), Some(mailed)) => {
             Err(Refused::Code { mailed, wrong: status == 401, why })
         }
@@ -151,9 +231,17 @@ pub fn ask_network(
     }
 }
 
-/// The status, the text, whether a code that it asks for is mailed, and whether it ended a kept
-/// sign-in.
-type Said = (u16, Zeroizing<String>, Option<bool>, bool);
+struct Said {
+    status: u16,
+    text: Zeroizing<String>,
+    /// Whether the code that it asks for is mailed, when it asks for one.
+    code: Option<bool>,
+    /// Whether it ended a kept sign-in.
+    ended: bool,
+    banned: bool,
+    /// Whether it is about the In-Game Name.
+    name: bool,
+}
 
 fn post(
     agent: &Agent,
@@ -162,14 +250,18 @@ fn post(
     form: &[(&str, &str)],
 ) -> Result<Said, Refused> {
     let request = agent.post(url(info, what)).header("Accept-Language", language().tag());
-    let sent = request.send_form(form.iter().copied());
+    let enters = matches!(what, "network" | "network/new" | "network/connect");
+    let pc = (info.one_player_per_pc && enters).then(|| pc::mark(&info.login)).flatten();
+    let pc = pc.as_deref().map(|pc| ("pc", pc));
+    let sent = request.send_form(form.iter().copied().chain(pc));
     let mut answer = sent.map_err(|error| Refused::Failed(server::unreachable(&error)))?;
     let status = answer.status().as_u16();
-    let ended = answer.headers().contains_key(ENDED);
-    let from = answer.headers().get(CODE).map(|from| from == "email");
+    let [ended, banned] = [ENDED, BANNED].map(|name| answer.headers().contains_key(name));
+    let code = answer.headers().get(CODE).map(|from| from == "email");
+    let name = answer.headers().get(FIELD).is_some_and(|field| field == "name");
     let body = answer.body_mut().with_config().limit(TICKET_MAX);
     let text = Zeroizing::new(body.read_to_string().unwrap_or_default());
-    Ok((status, text, from, ended))
+    Ok(Said { status, text, code, ended, banned, name })
 }
 
 fn ask(
@@ -178,8 +270,8 @@ fn ask(
     what: &str,
     form: &[(&str, &str)],
 ) -> Result<SignedIn, Refused> {
-    let (status, text, from, ended) = post(agent, info, what, form)?;
-    match (read_answer(status, &text), from) {
+    let Said { status, text, code, ended, .. } = post(agent, info, what, form)?;
+    match (read_answer(status, &text), code) {
         (Err(Refused::Told(why)), Some(mailed)) => {
             Err(Refused::Code { mailed, wrong: status == 401, why })
         }
@@ -193,8 +285,8 @@ fn read_answer(status: u16, text: &str) -> Result<SignedIn, Refused> {
     let told = !text.trim().is_empty() && text.len() < 300 && !text.contains('<');
     match status {
         200 => match serde_json::from_str::<Answer>(text) {
-            Ok(Answer { name, shown, ticket, token }) if whole(&ticket) => {
-                Ok(SignedIn { name, shown, ticket: Ticket(ticket), token })
+            Ok(Answer { name, shown, ticket, token, characters }) if whole(&ticket) => {
+                Ok(SignedIn { name, shown, ticket: Ticket(ticket), token, characters })
             }
             _ => Err(Refused::Failed(t!("play.the_servers_answer_cannot_be_used").into())),
         },
@@ -477,7 +569,7 @@ pub fn sweep(own: &Path) {
 #[cfg(test)]
 pub fn signed(name: &str) -> SignedIn {
     let ticket = Ticket(Zeroizing::new(String::new()));
-    SignedIn { name: name.into(), shown: Some(name.into()), ticket, token: None }
+    SignedIn { ticket, ..SignedIn::made_up(name, Some(name)) }
 }
 
 #[cfg(test)]
@@ -517,6 +609,9 @@ mod tests {
             sign_up: None,
             join: None,
             network: None,
+            characters: None,
+            one_player_per_pc: false,
+            launchers: None,
             api: None,
             account: false,
             bug_reports: false,
@@ -527,6 +622,27 @@ mod tests {
             next_build: None,
             news: Vec::new(),
             banned_mods: crate::rules::Rules::default(),
+        }
+    }
+
+    /// What the launcher posts to `what` of a server that wants the PC's mark, or does not, and the
+    /// mark.
+    fn posted(what: &str, wanted: bool) -> (String, Option<String>) {
+        let (mut info, served) = crate::bug::tests::serve(409, "Leave there first.");
+        info.one_player_per_pc = wanted;
+        let refused = ask_network(&server::agent(), &info, what, &[("pass", "p")]);
+        assert!(matches!(refused, Err(Refused::Told(why)) if why == "Leave there first."));
+        let asked = served.join().unwrap();
+        (asked.split("\r\n\r\n").nth(1).unwrap().to_owned(), pc::mark(&info.login))
+    }
+
+    #[test]
+    fn a_server_gets_the_mark_of_the_pc_where_it_wants_it() {
+        for what in ["network", "network/new", "network/connect"] {
+            let (form, mark) = posted(what, true);
+            let marked = mark.map_or_else(|| "pass=p".into(), |mark| format!("pass=p&pc={mark}"));
+            assert_eq!(form, marked, "{what}");
+            assert_eq!(posted(what, false).0, "pass=p", "{what}");
         }
     }
 
@@ -591,7 +707,12 @@ mod tests {
         assert_eq!((read.name.as_str(), read.ticket.0.as_str()), ("Someone", ticket));
         assert_eq!((read.token.unwrap().as_str(), read.shown.as_deref()), ("t", Some("Hero")));
         let told = |status, text| match read_answer(status, text) {
-            Err(Refused::Told(why) | Refused::Ended(why)) => (true, why),
+            Err(
+                Refused::Told(why)
+                | Refused::Ended(why)
+                | Refused::Banned(why)
+                | Refused::Name(why),
+            ) => (true, why),
             Err(Refused::Failed(why) | Refused::Code { why, .. }) => (false, why),
             Ok(_) => panic!("taken"),
         };

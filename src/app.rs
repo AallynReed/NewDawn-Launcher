@@ -1,7 +1,8 @@
 //! What the launcher knows and does. Everything slow runs on a thread of its own and comes back
 //! as a message; `view` draws the state.
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::cell::Cell;
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -26,12 +27,12 @@ use crate::play::{self, Game, Refused, SignedIn};
 use crate::rules::{self, Broken};
 use crate::seasons::{self, Pick, Season};
 use crate::server::{self, ServerInfo};
-use crate::settings::{self, Settings, Shade, TextSize};
+use crate::settings::{self, Layout, Order, Settings, Shade, TextSize};
 use crate::shots::{self, Shots};
 use crate::texts::{self, Language};
 use crate::{
-    VERSION, apart, bug, home, kept, keys, look, mods, moving, network, one, pc, servers, update,
-    view,
+    VERSION, apart, appearance, bug, changes, faces, home, kept, keys, look, mods, moving, network,
+    network_account, one, pc, servers, update, view,
 };
 
 /// A sign-in is good for 12 hours on the server; the launcher asks again a little before.
@@ -49,7 +50,7 @@ pub fn run() -> iced::Result {
     network::adopt(&mut settings, &settings::own_folder());
     let window = first_window(&settings);
     // Read once: a damaged file is put aside by the first look at it.
-    let settings = std::cell::Cell::new(Some(settings));
+    let settings = Cell::new(Some(settings));
     let boot = move || {
         let settings = settings.take();
         Launcher::boot(settings.unwrap_or_else(|| Settings::load(&settings::own_folder())))
@@ -57,7 +58,7 @@ pub fn run() -> iced::Result {
     let app = iced::application(boot, Launcher::update, view::view)
         .title(Launcher::title)
         .theme(|launcher: &Launcher| launcher.theme.clone())
-        .scale_factor(|launcher| launcher.settings.text.factor())
+        .scale_factor(Launcher::scale)
         .subscription(Launcher::subscription)
         .default_font(look::FONT)
         .window(window);
@@ -67,18 +68,37 @@ pub fn run() -> iced::Result {
 const FIRST_PLACE: settings::Place =
     settings::Place { at: None, size: (1000.0, 640.0), maximized: false };
 
+/// The smallest window: a third of a common screen, or half of its height.
+const LEAST: Size = Size::new(620.0, 400.0);
+/// The room that every page needs, before the menu at the side takes its own.
+pub const ROOM: Size = Size::new(820.0, 512.0);
+/// The narrowest window that has the menu at the side.
+const SIDE_FROM: f32 = 850.0;
+
+/// Whether a window `width` wide has its menu at the side.
+fn at_side(layout: Layout, width: f32) -> bool {
+    layout == Layout::Side && width >= SIDE_FROM
+}
+
+/// How large all is drawn in `window`: as `text` asks for, or smaller where that does not fit.
+fn drawn(text: TextSize, layout: Layout, window: Size) -> f32 {
+    let side = if at_side(layout, window.width) { crate::layouts::SIDE } else { 0.0 };
+    let fits = (window.width / (ROOM.width + side)).min(window.height / ROOM.height);
+    // In steps, as each other size has its letters drawn anew.
+    text.factor().min((fits * 100.0).floor() / 100.0).max(0.5)
+}
+
 /// The window as it was left, or in the middle of the screen.
 fn first_window(settings: &Settings) -> window::Settings {
-    let factor = settings.text.factor();
     let place = settings.place;
     let (width, height) = place.unwrap_or(FIRST_PLACE).size;
-    let least = least_size(settings.text);
-    let size = Size::new(width.max(least.width), height.max(least.height));
+    let factor = drawn(settings.text, settings.layout, Size::new(width, height));
+    let size = Size::new(width.max(LEAST.width), height.max(LEAST.height));
     let at = place.and_then(|place| place.at);
     window::Settings {
         // iced draws the size larger by the factor, and takes the rest as it is.
         size: Size::new(size.width / factor, size.height / factor),
-        min_size: Some(least),
+        min_size: Some(LEAST),
         position: at.map_or(window::Position::Centered, |(x, y)| {
             window::Position::Specific(Point::new(x, y))
         }),
@@ -92,12 +112,6 @@ fn first_window(settings: &Settings) -> window::Settings {
         },
         ..window::Settings::default()
     }
-}
-
-/// The smallest window that shows everything. A small screen has to have room for it.
-fn least_size(text: TextSize) -> Size {
-    let height: f32 = if text == TextSize::Normal { 580.0 } else { 640.0 };
-    Size::new(820.0 * text.factor(), height)
 }
 
 #[derive(Clone)]
@@ -149,6 +163,7 @@ pub enum Message {
     Shots(shots::Message),
     Explorer(explorer::Message),
     Account(account::Message),
+    Own(network_account::Message),
     Bug(bug::Message),
     Network(network::Message),
     /// Shows the sign-in with an account of the server's own.
@@ -156,6 +171,7 @@ pub enum Message {
     /// Whether the Servers tab times the way to each server.
     Pings(bool),
     Home(home::Message),
+    Changes(changes::Message),
     CloseSettings,
     ChooseFolder,
     CheckAll,
@@ -165,13 +181,21 @@ pub enum Message {
     Key(keyboard::Event),
     Shade(Shade),
     Text(TextSize),
+    Layout(Layout),
+    /// Whether the side menu's layout shows the stats of the account picked.
+    Stats(bool),
+    Order(Order),
+    Appearance(appearance::Message),
+    /// Whether the accounts lie open over the Play tab.
+    Menu(bool),
+    /// Whether the main button plays every account that is picked.
+    Several(bool),
     /// The language picked, or none for the one of Windows.
     Language(Option<Language>),
     Theme(Pick),
     Unfocused,
-    /// Makes the window large enough for the text.
-    Fit,
     Placed(Point),
+    /// How large the window is, whatever the size that all is drawn in.
     Sized(Size),
     /// The screens there are, once the window is where it was.
     Screens(Result<Vec<iced::Rectangle>, String>),
@@ -261,7 +285,7 @@ struct Away {
 
 pub struct Launcher {
     pub agent: Agent,
-    own: PathBuf,
+    pub own: PathBuf,
     log: Log,
     pub settings: Settings,
     pub theme: Theme,
@@ -271,6 +295,8 @@ pub struct Launcher {
     still: bool,
     /// The window as it is now. A maximized one is not told apart until it closes.
     placed: Option<settings::Place>,
+    /// How large iced draws all now.
+    pub shown: Cell<f32>,
     unfocused: bool,
     pub season: Option<&'static Season>,
     pub light: bool,
@@ -327,6 +353,19 @@ pub struct Launcher {
     pub resuming: Option<String>,
     /// The Network account that is on its way in.
     pub entering: Option<String>,
+    /// It goes in to make another character.
+    pub making: bool,
+    /// The servers that banned a Network account that is signed in here, with its username.
+    pub banned: HashSet<(String, String)>,
+    /// What the servers said of those bans.
+    pub told: BTreeMap<(String, String), play::Ban>,
+    /// What each account of a server had reached when its page was last open.
+    pub reached: BTreeMap<(String, String), account::Reached>,
+    /// The colours of `theme`.
+    pub colours: look::Colours,
+    pub appearance: appearance::Page,
+    /// The pictures that the player chose for accounts, by [`faces::key`].
+    pub pictures: BTreeMap<String, faces::Picture>,
     /// The Network account picked to play, which has not played here yet.
     pub picked: Option<String>,
     /// The website was opened to make an account, which then signs in here.
@@ -346,11 +385,14 @@ pub struct Launcher {
     /// What went wrong last, and where the window shows it.
     pub trouble: Option<(Place, String)>,
     pub settings_open: bool,
+    pub menu: bool,
+    several: bool,
     /// The details for a help request were just copied.
     pub copied: bool,
     pub moving: Option<Move>,
     pub bug: bug::Page,
     pub home: home::Home,
+    pub changes: changes::Changes,
     pub servers: servers::Servers,
     pub network: network::Page,
     pub shots: Shots,
@@ -409,6 +451,7 @@ impl Launcher {
             windows_light: false,
             still: false,
             placed: settings.place,
+            shown: Cell::new(1.0),
             unfocused: false,
             season: None,
             light: false,
@@ -445,6 +488,13 @@ impl Launcher {
             passing: Vec::new(),
             resuming: None,
             entering: None,
+            making: false,
+            banned: HashSet::new(),
+            told: BTreeMap::new(),
+            reached: BTreeMap::new(),
+            colours: look::DARK,
+            appearance: appearance::Page::default(),
+            pictures: faces::load(&own),
             picked: None,
             signing_up: false,
             adding: false,
@@ -456,10 +506,13 @@ impl Launcher {
             pace: VecDeque::new(),
             trouble: None,
             settings_open: false,
+            menu: false,
+            several: false,
             copied: false,
             moving: None,
             bug: bug::Page::default(),
             home: home::Home::default(),
+            changes: changes::Changes::default(),
             servers: servers::Servers::new(),
             network: network::Page::default(),
             shots: Shots::default(),
@@ -499,7 +552,6 @@ impl Launcher {
             iced::Event::Window(window::Event::Focused) => Some(Message::Focused),
             iced::Event::Window(window::Event::Unfocused) => Some(Message::Unfocused),
             iced::Event::Window(window::Event::Moved(at)) => Some(Message::Placed(at)),
-            iced::Event::Window(window::Event::Resized(size)) => Some(Message::Sized(size)),
             _ => None,
         });
         let keys = keyboard::listen().map(Message::Key);
@@ -519,7 +571,7 @@ impl Launcher {
         self.info.as_ref().map(|info| (info.theme.clone(), info.colours))
     }
 
-    fn paint(&mut self) {
+    pub fn paint(&mut self) {
         let light = match self.settings.shade {
             Shade::Dark => false,
             Shade::Light => true,
@@ -529,14 +581,21 @@ impl Launcher {
         let season = self.settings.theme.season(server, chrono::Utc::now());
         let own = self.info.as_ref().and_then(|info| info.colours);
         // An event changes the colours only for a player who picked it.
-        let colours = match (self.settings.theme, own) {
+        let mut colours = match (self.settings.theme, own) {
             (Pick::One(season), _) => season.colours(light),
             (_, Some(own)) => seasons::of_server(look::hex(own.accent), look::hex(own.main), light),
             _ if light => look::LIGHT,
             _ => look::DARK,
         };
-        (self.season, self.light) = (season, light);
+        self.season = season;
+        appearance::apply(&mut colours, self.settings.own_colours.get(light));
+        let turned = self.colours != colours && self.light != light;
+        self.colours = colours;
         self.theme = look::theme(&colours);
+        self.light = light;
+        if turned {
+            self.follow_colour();
+        }
     }
 
     /// Whether what falls over the banner moves: not while a game runs, when another window is in
@@ -548,6 +607,22 @@ impl Launcher {
             && !self.settings_open
             && !self.bug.open
             && self.network.step.is_none()
+    }
+
+    fn window(&self) -> Size {
+        self.placed.unwrap_or(FIRST_PLACE).size.into()
+    }
+
+    /// How large all is drawn.
+    pub fn scale(&self) -> f32 {
+        let scale = drawn(self.settings.text, self.settings.layout, self.window());
+        self.shown.set(scale);
+        scale
+    }
+
+    /// Whether the menu is at the side of the window, and not over it.
+    pub fn at_side(&self) -> bool {
+        at_side(self.settings.layout, self.window().width)
     }
 
     /// The window's place now, to write down when it closes.
@@ -673,7 +748,8 @@ impl Launcher {
         }
         self.trouble = None;
         self.refreshing = true;
-        Task::batch([self.look(Duration::ZERO), self.look_around(true)])
+        let own = Task::batch([self.ask_bans(), self.ask_reached()]);
+        Task::batch([self.look(Duration::ZERO), self.look_around(true), own])
     }
 
     /// Takes what is new; a running game goes on as it is.
@@ -940,7 +1016,18 @@ impl Launcher {
             let known: Vec<&str> = known.iter().map(String::as_str).collect();
             let chosen = self.chosen().map(str::to_owned);
             let agent = self.agent.clone();
-            return self.account.show(chosen.as_deref(), &known, &agent, &info, &server);
+            // Without a character the Network account is all there is to see.
+            let own = match (self.own_shown(), &chosen) {
+                (Some(user), _) => Some(user.to_owned()),
+                (None, None) => self.networks_here().first().map(|user| (*user).to_owned()),
+                (None, Some(_)) => None,
+            };
+            let task = self.account.show(chosen.as_deref(), &known, &agent, &info, &server);
+            let own = own.map(|user| self.own_page(network_account::Message::Show(user)));
+            return Task::batch([task, own.unwrap_or_else(Task::none)]);
+        }
+        if matches!(message, account::Message::Of(_)) {
+            self.account.own.close();
         }
         // A sign-in on its way would use the one that is about to end.
         if matches!(message, account::Message::Do(act) if act.ends_sign_ins()) && self.signing_in {
@@ -972,6 +1059,12 @@ impl Launcher {
         self.say(&format!("Account page: {:?}, {:.20}.", reply.act, answer.outcome()));
         if !answer.is_done() {
             return None;
+        }
+        for one in &answer.characters {
+            self.reached.insert((server.to_owned(), one.name.clone()), one.reached.clone());
+        }
+        if let Some(reached) = answer.account.as_ref().and_then(|about| about.reached.clone()) {
+            self.reached.insert((server.to_owned(), name.to_owned()), reached);
         }
         if let Some(about) = &answer.account {
             for session in self.passing.iter_mut().filter(|session| session.signed.name == name) {
@@ -1056,12 +1149,45 @@ impl Launcher {
         names
     }
 
+    /// The picture that the player chose for the account `name`.
+    pub fn own_picture(&self, name: &str) -> Option<&faces::Picture> {
+        if self.pictures.is_empty() {
+            return None;
+        }
+        self.pictures.get(&faces::key(self.server.as_deref()?, name))
+    }
+
+    /// What the account `name` has reached here, as far as it is known.
+    pub fn reached(&self, name: &str) -> Option<&account::Reached> {
+        self.reached.get(&(self.server.clone()?, name.to_owned()))
+    }
+
+    /// [`Launcher::accounts`] in the order picked; those that nothing is known of come last.
+    pub fn sorted(&self) -> Vec<&str> {
+        let mut names = self.accounts();
+        let by = |of: fn(&account::Reached) -> i64| {
+            move |name: &&str| std::cmp::Reverse(self.reached(name).map(of))
+        };
+        match self.settings.order {
+            Order::Added => {}
+            Order::Name => names.sort_by_key(|name| self.label(name).to_lowercase()),
+            Order::Power => names.sort_by_key(by(|one| one.power_rank.unwrap_or_default())),
+            Order::Mastery => names.sort_by_key(by(|one| one.mastery)),
+            Order::Time => names.sort_by_key(by(|one| one.seconds)),
+        }
+        names
+    }
+
     /// What the window calls the account `name`: its In-Game Name, never its login name.
     pub fn label(&self, name: &str) -> String {
         let passing = self.passing.iter().find(|session| session.signed.name == name);
         let kept = self.settings.shown(self.server.as_deref().unwrap_or_default(), name);
         if let Some(shown) = kept.or_else(|| passing?.signed.shown.as_deref()) {
             return shown.to_owned();
+        }
+        if let Some(user) = self.player_of(name) {
+            let at = self.characters_of(&user).iter().position(|one| *one == name);
+            return t!("app.character_number", at = at.unwrap_or_default() + 1);
         }
         let at = self.accounts().iter().position(|account| *account == name);
         at.map_or_else(|| t!("app.account").to_owned(), |at| t!("app.account_number", at = at + 1))
@@ -1105,6 +1231,16 @@ impl Launcher {
         }
     }
 
+    /// The Network accounts that the open server is played with, those without a character too.
+    pub fn networks_here(&self) -> Vec<&str> {
+        let new = self.new_networks();
+        let names = self.accounts();
+        let plays =
+            |user: &str| names.iter().any(|name| self.player_of(name).as_deref() == Some(user));
+        let users = self.settings.networks.iter().map(String::as_str);
+        users.filter(|user| new.contains(user) || plays(user)).collect()
+    }
+
     /// The one of [`Self::new_networks`] that plays next.
     pub fn chosen_network(&self) -> Option<&str> {
         let new = self.new_networks();
@@ -1127,10 +1263,19 @@ impl Launcher {
         self.home.open && self.has_home()
     }
 
-    /// Asks what is going on, for the Home tab.
+    /// Whether the Updates tab is shown.
+    pub fn at_changes(&self) -> bool {
+        self.changes.open && self.server.is_some()
+    }
+
+    /// Asks what is going on, for the Home tab, and for new updates in theirs.
     fn look_around(&mut self, now: bool) -> Task<Message> {
+        let server = self.server.clone().filter(|_| self.changes.open);
+        let changes =
+            server.map_or_else(Task::none, |server| self.changes.look(&self.agent, &server, now));
         let api = self.api().map(str::to_owned).filter(|_| self.home.open);
-        api.map_or_else(Task::none, |api| self.home.look(&self.agent, &api, now))
+        let home = api.map_or_else(Task::none, |api| self.home.look(&self.agent, &api, now));
+        Task::batch([changes, home])
     }
 
     /// Whether the player comes back from making an account and has not typed its name yet.
@@ -1139,7 +1284,8 @@ impl Launcher {
             || self.explorer.open
             || self.shots.open
             || self.account.open
-            || self.at_home();
+            || self.at_home()
+            || self.at_changes();
         self.signing_up && self.asks_name() && self.name.is_empty() && !elsewhere
     }
 
@@ -1202,9 +1348,27 @@ impl Launcher {
     }
 
     /// The Network account that plays `name` here.
-    fn player_of(&self, name: &str) -> Option<String> {
+    pub fn player_of(&self, name: &str) -> Option<String> {
         let server = self.server.as_deref().unwrap_or_default();
         self.settings.network_of(server, name).map(str::to_owned)
+    }
+
+    /// Whether the characters `one` and `other` may be in the game together.
+    fn may_join(&self, one: &str, other: &str) -> bool {
+        let apart = self.info.as_ref().is_some_and(|info| info.one_player_per_pc);
+        let (one, other) = (self.player_of(one), self.player_of(other));
+        !apart || one.is_none() || other.is_none() || one == other
+    }
+
+    /// Why the running games keep the character `name` out, if they do.
+    fn keeps_out(&self, name: &str) -> Option<String> {
+        self.player_of(name)?;
+        if let Some(other) = self.games.iter().find(|game| !self.may_join(&game.name, name)) {
+            return Some(t!("app.another_network_plays", name = self.label(&other.name)));
+        }
+        let most = self.info.as_ref()?.characters? as usize;
+        let playing = self.games.iter().filter(|game| self.player_of(&game.name).is_some());
+        (playing.count() >= most).then(|| t!("app.as_many_as_may_play", most))
     }
 
     /// Starts the game for the account `name`, on a new ticket when its sign-in is kept: a ticket
@@ -1215,6 +1379,9 @@ impl Launcher {
             return Task::none();
         }
         self.trouble = None;
+        if let Some(why) = self.keeps_out(&name) {
+            return self.fail(Place::SignIn, why);
+        }
         if let Some(token) = kept::load(self.server.as_deref().unwrap_or_default(), &name) {
             self.then_play = true;
             if token.as_str() == network::MARK {
@@ -1349,6 +1516,7 @@ impl Launcher {
     fn servers_page(&mut self, message: servers::Message) -> Task<Message> {
         match message {
             servers::Message::Show => {
+                self.changes.open = false;
                 (self.explorer.open, self.shots.open, self.home.open) = (false, false, false);
                 self.account.hide();
             }
@@ -1388,6 +1556,26 @@ impl Launcher {
 
     pub fn is_together(&self, name: &str) -> bool {
         self.settings.plays_together(self.server.as_deref().unwrap_or_default(), name)
+    }
+
+    /// Whether the main button plays all accounts that are picked, where the layout offers that.
+    pub fn plays_several(&self) -> bool {
+        let offered = self.settings.layout != Layout::Classic && self.accounts().len() > 1;
+        self.several && offered && !self.is_banned()
+    }
+
+    /// Whether the accounts lie open over the Play tab.
+    fn is_menu_shown(&self) -> bool {
+        let layout = matches!(self.settings.layout, Layout::Cards | Layout::Bar);
+        let elsewhere = self.servers.open || self.explorer.open || self.shots.open;
+        let elsewhere = elsewhere || self.account.open || self.at_home() || self.at_changes();
+        let elsewhere = elsewhere || self.asks_name();
+        self.menu && layout && !elsewhere
+    }
+
+    /// Whether the banner is a picture and not the server's name.
+    pub fn has_picture(&self) -> bool {
+        !self.banners.is_empty() || look::own_banner().is_some()
     }
 
     /// The picked accounts that are not in the game yet.
@@ -1454,6 +1642,7 @@ impl Launcher {
                 self.progress.stop.store(true, Ordering::Relaxed);
                 Task::none()
             }
+            Files::Ready if self.is_banned() => self.network_page(network::Message::WhyBanned),
             Files::Ready if self.offers_network() || self.chosen_network().is_some() => {
                 self.bare = false;
                 self.then_play = true;
@@ -1464,6 +1653,7 @@ impl Launcher {
                 self.then_play = true;
                 self.sign_in()
             }
+            Files::Ready if self.plays_several() => self.act(Message::PlayTogether),
             Files::Ready => match self.chosen().map(str::to_owned) {
                 Some(name) => {
                     self.bare = false;
@@ -1557,6 +1747,7 @@ impl Launcher {
         self.revealed.clear();
         self.explorer = Explorer::default();
         self.home = home::Home::default();
+        self.changes = changes::Changes::default();
         (self.shots.open, self.adding) = (false, false);
         self.servers.open = false;
         self.signing_up = false;
@@ -1588,7 +1779,7 @@ impl Launcher {
         names
     }
 
-    fn say(&self, words: &str) {
+    pub fn say(&self, words: &str) {
         self.log.say(words, &self.login_names());
     }
 
@@ -1792,11 +1983,11 @@ impl Launcher {
                 self.save();
             }
             Message::Pick(name) => {
-                self.picked = None;
+                (self.picked, self.menu) = (None, false);
                 self.settings.name = name;
                 self.save();
             }
-            Message::PickNetwork(user) => self.picked = Some(user),
+            Message::PickNetwork(user) => (self.picked, self.menu) = (Some(user), false),
             Message::PlayBare(name) => {
                 self.bare = true;
                 return self.play(name);
@@ -1828,7 +2019,7 @@ impl Launcher {
             }
             Message::AddAccount => {
                 self.trouble = None;
-                self.adding = true;
+                (self.adding, self.menu) = (true, false);
                 self.name.clear();
                 self.name_hidden = false;
                 self.end_code();
@@ -1843,6 +2034,14 @@ impl Launcher {
             Message::Main => return self.main(),
             Message::Together(name, on) => {
                 let server = self.server.clone().unwrap_or_default();
+                let others = self
+                    .accounts()
+                    .into_iter()
+                    .filter(|other| on && self.is_together(other) && !self.may_join(other, &name));
+                let others: Vec<String> = others.map(str::to_owned).collect();
+                for other in others {
+                    self.settings.set_together(&server, &other, false);
+                }
                 self.settings.set_together(&server, &name, on);
                 self.save();
             }
@@ -1860,10 +2059,23 @@ impl Launcher {
             }
             Message::Servers(message) => return self.servers_page(message),
             Message::Home(home::Message::Show) => {
-                self.servers.open = false;
+                (self.servers.open, self.changes.open) = (false, false);
                 (self.explorer.open, self.shots.open, self.home.open) = (false, false, true);
                 self.account.hide();
                 return self.look_around(false);
+            }
+            Message::Changes(message) => {
+                if let changes::Message::Show = message {
+                    (self.explorer.open, self.shots.open) = (false, false);
+                    (self.home.open, self.servers.open) = (false, false);
+                    self.account.hide();
+                    self.changes.open = true;
+                    return self.look_around(false);
+                }
+                if let changes::Message::Again = message {
+                    return self.look_around(true);
+                }
+                self.changes.update(message);
             }
             Message::Home(home::Message::Again) => return self.look_around(true),
             Message::Home(home::Message::Said(api, said)) => {
@@ -1874,27 +2086,35 @@ impl Launcher {
             }
             Message::ShowShots => {
                 (self.explorer.open, self.home.open, self.servers.open) = (false, false, false);
+                self.changes.open = false;
                 self.account.hide();
                 return self.shots.show();
             }
+            Message::Appearance(message) => return self.appearance(message),
             Message::Account(message) => {
                 self.servers.open &= !matches!(message, account::Message::Show);
+                self.changes.open &= !matches!(message, account::Message::Show);
                 return self.account_page(message);
             }
+            Message::Own(message) => return self.own_page(message),
             Message::Shots(message) => return self.shots.update(message),
             Message::Explorer(explorer::Message::Show) => {
                 (self.shots.open, self.home.open, self.servers.open) = (false, false, false);
+                self.changes.open = false;
                 self.account.hide();
                 return self.explorer.show(self.folder());
             }
             Message::Explorer(message) => return self.explorer.update(message),
             Message::ShowPlay => {
                 (self.shots.open, self.home.open, self.servers.open) = (false, false, false);
-                self.explorer.open = false;
+                (self.explorer.open, self.menu) = (false, false);
+                self.changes.open = false;
                 self.account.hide();
             }
             Message::OpenSettings => {
+                self.menu = false;
                 self.settings_open = true;
+                self.appearance = appearance::Page::default();
                 return keys::let_go();
             }
             Message::Bug(message) => return self.report_bug(message),
@@ -1934,29 +2154,50 @@ impl Launcher {
             Message::Text(text) => {
                 self.settings.text = text;
                 self.save();
-                return Task::done(Message::Fit);
+            }
+            Message::Order(order) => {
+                self.settings.order = order;
+                self.save();
+            }
+            Message::Layout(layout) => {
+                self.settings.layout = layout;
+                self.menu = false;
+                self.save();
+                return self.ask_reached();
+            }
+            Message::Stats(on) => {
+                self.settings.stats = on;
+                self.save();
+                return self.ask_reached();
+            }
+            Message::Menu(open) => {
+                self.menu = open;
+                return keys::let_go();
+            }
+            Message::Several(on) => {
+                self.several = on;
+                let server = self.server.clone().unwrap_or_default();
+                let none = !self.accounts().iter().any(|name| self.is_together(name));
+                if let Some(name) = self.chosen().map(str::to_owned).filter(|_| on && none) {
+                    self.settings.set_together(&server, &name, true);
+                    self.save();
+                }
             }
             Message::Language(picked) => {
                 self.settings.language = picked;
                 self.save();
                 texts::pick(picked);
             }
-            Message::Fit => {
-                let (text, least) = (self.settings.text, least_size(self.settings.text));
-                let least = Size::new(least.width / text.factor(), least.height / text.factor());
-                return window::latest().and_then(move |id| window::set_min_size(id, Some(least)));
-            }
             // A minimized window is far off every screen and has no size.
             Message::Placed(at) => {
-                let factor = self.settings.text.factor();
+                let factor = self.shown.get();
                 if at.x * factor > -20_000.0 && at.y * factor > -20_000.0 {
                     self.place().at = Some((at.x * factor, at.y * factor));
                 }
             }
             Message::Sized(size) => {
-                let factor = self.settings.text.factor();
                 if size.width >= 100.0 && size.height >= 100.0 {
-                    self.place().size = (size.width * factor, size.height * factor);
+                    self.place().size = (size.width, size.height);
                 }
             }
             Message::Screens(screens) => {
@@ -1974,7 +2215,10 @@ impl Launcher {
                 }
             }
             // Recovery codes are shown this once.
-            Message::Close(_) if !self.account.codes.is_empty() && !self.account.open => {
+            Message::Close(_)
+                if !(self.account.codes.is_empty() && self.account.own.codes.is_empty())
+                    && !self.account.open =>
+            {
                 return self.account_page(account::Message::Show);
             }
             Message::Close(id) => return window::is_maximized(id).map(Message::Closing),
@@ -1993,7 +2237,8 @@ impl Launcher {
             Message::Focused => {
                 self.unfocused = false;
                 self.see_windows();
-                let news = Task::batch([self.look(STALE), self.look_around(false)]);
+                let bans = if self.is_banned() { self.ask_bans() } else { Task::none() };
+                let news = Task::batch([self.look(STALE), self.look_around(false), bans]);
                 return if self.awaits_name() {
                     Task::batch([operation::focus("name"), news])
                 } else {
@@ -2193,6 +2438,7 @@ impl Launcher {
         self.moving = None;
         self.settings_open = false;
         self.copied = false;
+        self.appearance = appearance::Page::default();
     }
 
     fn mail_again(&mut self) -> Task<Message> {
@@ -2281,7 +2527,8 @@ impl Launcher {
             self.save();
         }
         let first = if self.name.is_empty() { "name" } else { "password" };
-        Task::batch([banner, self.check(false), self.ask_shown(), operation::focus(first)])
+        let asks = [self.ask_shown(), self.ask_bans(), self.ask_reached()];
+        Task::batch([banner, self.check(false), Task::batch(asks), operation::focus(first)])
     }
 
     /// Forgets the typed or added server and its sign-ins, and goes to another.
@@ -2318,6 +2565,8 @@ impl Launcher {
                 let ended = matches!(refused, Refused::Ended(_));
                 let why = match refused {
                     Refused::Failed(why) => why,
+                    Refused::Banned(why) if self.entering.is_none() => why,
+                    Refused::Banned(_) => return self.is_banned_now(),
                     Refused::Code { mailed, wrong, why } => {
                         self.asks_code = Some(mailed);
                         self.then_play = play;
@@ -2328,7 +2577,7 @@ impl Launcher {
                         }
                         return operation::focus("code");
                     }
-                    Refused::Told(why) | Refused::Ended(why) => {
+                    Refused::Told(why) | Refused::Ended(why) | Refused::Name(why) => {
                         self.asks_code = None;
                         if let Some(name) = resuming {
                             if ended {
@@ -2359,7 +2608,11 @@ impl Launcher {
                     let network = token.as_str() == network::MARK;
                     self.settings.set_network(&server, &signed.name, network);
                     let user = self.entering.take().filter(|_| network);
-                    self.plays_now(&server, &signed.name, user.as_deref());
+                    if let Some(user) = &user {
+                        self.banned.remove(&(server.clone(), user.clone()));
+                    }
+                    let characters = signed.characters.as_deref();
+                    self.plays_now(&server, &signed.name, user.as_deref(), characters);
                     self.settings.set_shown(&server, &signed.name, signed.shown.clone());
                     self.save();
                 }
@@ -2399,6 +2652,7 @@ impl Launcher {
         }
         self.remember();
         self.say("A game ended.");
+        let news = Task::batch([self.ask_bans(), self.ask_reached()]);
         let soon = ended.iter().find(|game| game.age() < TOO_SOON);
         let crashed = ended.iter().find(|game| game.crashed).or(soon);
         if let Some(game) = crashed {
@@ -2411,11 +2665,11 @@ impl Launcher {
             self.trouble = Some((Place::Files, why));
         }
         if crashed.is_none() && !self.games.is_empty() {
-            return Task::none();
+            return news;
         }
         let front = window::latest().and_then(|id| window::minimize(id, false));
         let repair = if crashed.is_some() { self.repair() } else { Task::none() };
-        Task::batch([front, repair])
+        Task::batch([front, repair, news])
     }
 
     /// Keys that nothing took: Tab goes to the next thing to press or fill in, Escape closes the settings, Enter
@@ -2428,10 +2682,13 @@ impl Launcher {
             Named::F5 => return self.refresh(),
             Named::Tab => {
                 let over = self.settings_open || self.bug.open || self.network.step.is_some();
+                let over = over || self.is_menu_shown();
                 return keys::step(modifiers.shift(), over);
             }
             Named::ArrowDown | Named::ArrowUp | Named::PageDown | Named::PageUp
-                if self.at_home() && !self.bug.open && self.network.step.is_none() =>
+                if (self.at_home() || self.at_changes())
+                    && !self.bug.open
+                    && self.network.step.is_none() =>
             {
                 let by = match key {
                     Named::ArrowDown => 60.0,
@@ -2439,7 +2696,8 @@ impl Launcher {
                     Named::PageDown => 300.0,
                     _ => -300.0,
                 };
-                return operation::scroll_by(home::LIST, AbsoluteOffset { x: 0.0, y: by });
+                let list = if self.at_home() { home::LIST } else { changes::LIST };
+                return operation::scroll_by(list, AbsoluteOffset { x: 0.0, y: by });
             }
             // Whatever the window asks over the rest, Enter is no answer to it and starts no game.
             Named::Enter if self.bug.open => {}
@@ -2448,9 +2706,15 @@ impl Launcher {
                 return self.network_page(network::Message::Close);
             }
             Named::Escape if self.bug.open => self.bug.open = false,
+            Named::Escape
+                if self.account.open && !self.settings_open && self.own_shown().is_some() =>
+            {
+                return self.own_page(network_account::Message::Fold);
+            }
             Named::Escape if self.account.open && !self.settings_open => {
                 return self.account_page(account::Message::Fold);
             }
+            Named::Escape if self.is_menu_shown() && !self.settings_open => self.menu = false,
             Named::Escape => self.close_settings(),
             Named::Enter
                 if !self.settings_open
@@ -2458,6 +2722,7 @@ impl Launcher {
                     && !self.shots.open
                     && !self.account.open
                     && !self.at_home()
+                    && !self.at_changes()
                     && !matches!(self.files, Files::Fetching | Files::Moving) =>
             {
                 return self.main();
@@ -2521,6 +2786,7 @@ pub mod tests {
             "game": "example.org:1", "build": "X", "version": "0.1.0+cfb31f70", "sign_up": "https://example.org/join"}"#;
         let mut launcher = Launcher::new(own.to_owned());
         launcher.settings.shade = Shade::Dark;
+        launcher.settings.layout = Layout::Classic;
         launcher.settings.theme = Pick::Never;
         launcher.paint();
         launcher.server = Some(format!("https://test-app-{}.invalid", std::process::id()));
@@ -2543,7 +2809,7 @@ pub mod tests {
                 fonts: look::FONTS.iter().map(|font| (*font).into()).collect(),
                 ..iced::Settings::default()
             },
-            Size::new(1000.0, if launcher.settings_open { 800.0 } else { 640.0 }),
+            Size::new(1000.0, if launcher.settings_open { 870.0 } else { 640.0 }),
             view::view(launcher),
         );
         let mut window = window;
@@ -2555,7 +2821,9 @@ pub mod tests {
             return 0;
         }
         window.click(words).unwrap_or_else(|error| panic!("{words}: {error:?}"));
-        let messages: Vec<Message> = window.into_messages().collect();
+        // Every new window tells its size first, whatever is pressed.
+        let pressed = window.into_messages().filter(|said| !matches!(said, Message::Sized(_)));
+        let messages: Vec<Message> = pressed.collect();
         let count = messages.len();
         for message in messages {
             let _ = launcher.update(message);
@@ -2564,7 +2832,7 @@ pub mod tests {
     }
 
     /// Draws the window in each look, scrolled to what has the id `at`.
-    fn look_at(launcher: &mut Launcher, name: &str, at: &str) {
+    pub fn look_at(launcher: &mut Launcher, name: &str, at: &str) {
         keys::tests::each_look(|shade, size, look| {
             let _ = launcher.update(Message::Shade(shade));
             let theme = launcher.theme.clone();
@@ -2585,8 +2853,7 @@ pub mod tests {
         press(&mut launcher, "Einstellungen", "language-main");
         let system = if cfg!(windows) { "Wie Windows" } else { "Wie das System" };
         press(&mut launcher, system, "language-windows");
-        assert_eq!(launcher.settings.shade, Shade::Windows, "the first of two is the colours");
-        let _ = launcher.update(Message::Language(None));
+        assert_eq!(launcher.settings.language, None);
         assert_eq!(
             (settings::language(own.path()), texts::language()),
             (None, Language::of_system())
@@ -3128,6 +3395,7 @@ pub mod tests {
         signed_in(&mut launcher, "anna");
         let plain = launcher.theme.clone();
         launcher.settings_open = true;
+        launcher.appearance.shown = true;
         press(&mut launcher, "Snowfest", "season-settings");
         assert_eq!(Settings::load(own.path()).theme, Pick::One(&seasons::ALL[13]));
         assert!(launcher.theme != plain && !launcher.moves(), "Settings lie over it");
@@ -3638,11 +3906,12 @@ pub mod tests {
         for text in [TextSize::Normal, TextSize::Large, TextSize::Larger] {
             let mut launcher = Launcher::new(own.path().to_owned());
             launcher.settings.text = text;
-            let factor = text.factor();
+            let _ = launcher.update(Message::Sized(Size::new(1200.0, 800.0)));
+            let factor = launcher.scale();
+            assert_eq!(factor, text.factor());
             // As iced tells them: in units that grow with the text.
             let _ = launcher.update(Message::Placed(Point::new(-300.0 / factor, 40.0 / factor)));
             let size = Size::new(1200.0 / factor, 800.0 / factor);
-            let _ = launcher.update(Message::Sized(size));
             let _ = launcher.update(Message::Placed(Point::new(-32_000.0, -32_000.0)));
             let _ = launcher.update(Message::Sized(Size::ZERO));
             let _ = launcher.update(Message::Closing(false));
@@ -3665,6 +3934,52 @@ pub mod tests {
     }
 
     #[test]
+    fn everything_fits_the_smallest_window() {
+        let texts = [TextSize::Normal, TextSize::Large, TextSize::Larger];
+        let sizes = [LEAST, Size::new(633.0, 1034.0), Size::new(849.0, 580.0)];
+        let sizes = sizes.into_iter().chain([(950.0, 1034.0), (1000.0, 640.0)].map(Size::from));
+        for size in sizes {
+            for layout in [Layout::Classic, Layout::Cards, Layout::Side, Layout::Bar] {
+                for text in texts {
+                    let scale = drawn(text, layout, size);
+                    let side = if at_side(layout, size.width) { crate::layouts::SIDE } else { 0.0 };
+                    let (wide, high) = (size.width / scale - side, size.height / scale);
+                    assert!(wide >= ROOM.width && high >= ROOM.height, "{size:?}: {wide} {high}");
+                    assert!(scale >= 0.75 && scale <= text.factor(), "{size:?}: {scale}");
+                }
+            }
+        }
+        assert_eq!(drawn(TextSize::Normal, Layout::Side, Size::new(1000.0, 640.0)), 1.0);
+        assert_eq!(drawn(TextSize::Larger, Layout::Side, Size::new(1920.0, 1000.0)), 1.25);
+    }
+
+    #[test]
+    fn a_new_size_is_told_once_whatever_the_scale() {
+        let own = tempfile::tempdir().unwrap();
+        let mut launcher = ready(own.path());
+        let _ = launcher.update(Message::Layout(Layout::Side));
+        for (wide, high) in [(1000.0, 640.0), (950.0, 1034.0), (633.0, 1034.0), (1908.0, 1035.0)] {
+            // The first picture is still in the scale of before.
+            for _ in 0..3 {
+                let scale = launcher.scale();
+                let size = Size::new(wide / scale, high / scale);
+                let mut window = keys::tests::Window::new(view::view(&launcher), size);
+                window.tap(Named::F5);
+                window.tap(Named::F5);
+                let told = std::mem::take(&mut window.messages);
+                drop(window);
+                let told: Vec<_> =
+                    told.into_iter().filter(|said| matches!(said, Message::Sized(_))).collect();
+                assert_eq!(told.len(), 1);
+                told.into_iter().for_each(|said| drop(launcher.update(said)));
+                let now = launcher.window();
+                assert!((now.width - wide).abs() < 0.1 && (now.height - high).abs() < 0.1);
+            }
+            assert_eq!(launcher.at_side(), wide > 850.0);
+        }
+    }
+
+    #[test]
     fn the_keyboard_reaches_everything() {
         let own = tempfile::tempdir().unwrap();
         let mut launcher = ready(own.path());
@@ -3672,12 +3987,12 @@ pub mod tests {
             let size = Size::new(1000.0, 640.0);
             keys::tests::Window::new(view::view(launcher), size).stops(over)
         };
-        // Four tabs, two fields, the tick, "Create an account", Refresh, Settings and LibreTRV.
-        assert_eq!(stops(&launcher, false), 11);
+        // Five tabs, two fields, the tick, "Create an account", Refresh, Settings and LibreTRV.
+        assert_eq!(stops(&launcher, false), 12);
         signed_in(&mut launcher, "anna");
         signed_in(&mut launcher, "bert");
-        // Four tabs, four for each account, "Add an account", Play, Refresh, Settings and LibreTRV.
-        assert_eq!(stops(&launcher, false), 17);
+        // Five tabs, four for each account, "Add an account", Play, Refresh, Settings and LibreTRV.
+        assert_eq!(stops(&launcher, false), 18);
         launcher.settings_open = true;
         let size = Size::new(1000.0, 640.0);
         let theme = launcher.theme.clone();
@@ -3706,16 +4021,15 @@ pub mod tests {
         let mut launcher = ready(own.path());
         signed_in(&mut launcher, "anna");
         launcher.settings_open = true;
+        launcher.appearance.shown = true;
         press(&mut launcher, "Light", "look-dark");
         press(&mut launcher, "Larger", "look-light");
         let kept = Settings::load(own.path());
         assert_eq!((kept.shade, kept.text), (Shade::Light, TextSize::Larger));
         for (open, name) in [(true, "least-settings"), (false, "least")] {
             launcher.settings_open = open;
-            let least = least_size(TextSize::Larger);
-            let size = Size::new(least.width / 1.25, least.height / 1.25);
             let theme = launcher.theme.clone();
-            keys::tests::Window::new(view::view(&launcher), size).save(&theme, name);
+            keys::tests::Window::new(view::view(&launcher), ROOM).save(&theme, name);
         }
     }
 
@@ -3833,6 +4147,132 @@ pub mod tests {
         assert!(launcher.account.is_signed_in());
     }
 
+    /// Opens the page of `anna`, who signed in to the game sixteen times.
+    fn often_signed_in(launcher: &mut Launcher) {
+        let logins: Vec<String> = (1..=16)
+            .map(|at| {
+                format!(
+                    r#"{{"made": 1766000000, "address": "10.0.0.{at}", "first_used": 1766000100,
+                        "ends": 4000000000}}"#
+                )
+            })
+            .collect();
+        let one = ABOUT.find("\"logins\"").unwrap();
+        let rest = ABOUT[one..].find("\"apps\"").unwrap() + one;
+        let logins = logins.join(",");
+        let about = format!("{}\"logins\": [{logins}], {}", &ABOUT[..one], &ABOUT[rest..]);
+        let json = format!(r#"{{"outcome":"done","session":"s","account":{about}}}}}"#);
+        answers(launcher, "anna", account::Act::Open, &json);
+        assert!(launcher.account.is_signed_in());
+    }
+
+    #[test]
+    fn a_long_list_of_logins_is_short_until_asked_for() {
+        let own = tempfile::tempdir().unwrap();
+        let mut launcher = page_ready(own.path());
+        often_signed_in(&mut launcher);
+        let sees = |launcher: &Launcher, words: &str| {
+            iced_test::simulator(view::view(launcher)).find(words).is_ok()
+        };
+        let press = |launcher: &mut Launcher, words: &str| {
+            let mut window: Simulator<Message> = Simulator::with_size(
+                iced::Settings::default(),
+                Size::new(1908.0, 1535.0),
+                view::view(launcher),
+            );
+            window.click(words).unwrap();
+            let messages: Vec<_> = window.into_messages().collect();
+            for message in messages {
+                let _ = launcher.update(message);
+            }
+        };
+        let size = Size::new(1908.0, 1035.0);
+        let draws = |launcher: &Launcher, name: &str| {
+            keys::tests::Window::new(view::view(launcher), size).save(&launcher.theme, name);
+        };
+        assert!(sees(&launcher, "10.0.0.3") && !sees(&launcher, "10.0.0.4"));
+        let _ = launcher.update(Message::Layout(Layout::Side));
+        draws(&launcher, "account-logins-few");
+        press(&mut launcher, "Show all 16");
+        assert!(sees(&launcher, "10.0.0.16"));
+        draws(&launcher, "account-logins-all");
+        press(&mut launcher, "Show fewer");
+        assert!(!sees(&launcher, "10.0.0.4"));
+    }
+
+    #[test]
+    #[ignore = "a measurement, not a check"]
+    fn the_account_page_costs_little() {
+        let own = tempfile::tempdir().unwrap();
+        let mut launcher = page_ready(own.path());
+        often_signed_in(&mut launcher);
+        for (layout, open) in [(Layout::Side, true), (Layout::Side, false), (Layout::Cards, true)] {
+            let _ = launcher.update(Message::Layout(layout));
+            launcher.account.open = open;
+            let theme = launcher.theme.clone();
+            let since = std::time::Instant::now();
+            for _ in 0..50 {
+                std::hint::black_box(view::view(&launcher));
+            }
+            let made = since.elapsed() / 50;
+            let since = std::time::Instant::now();
+            let mut window =
+                keys::tests::Window::new(view::view(&launcher), Size::new(1908.0, 1035.0));
+            let laid = since.elapsed();
+            window.picture(&theme);
+            let drawn = window.whole(&theme);
+            println!("{layout:?}, account {open}: made {made:?}, laid {laid:?}, drawn {drawn:?}");
+        }
+    }
+
+    #[test]
+    fn accounts_are_sorted_by_what_they_reached() {
+        let own = tempfile::tempdir().unwrap();
+        let mut launcher = page_ready(own.path());
+        for name in ["bert", "carl"] {
+            signed_in(&mut launcher, name);
+        }
+        let server = launcher.server.clone().unwrap();
+        for (name, shown) in [("bert", "berta"), ("carl", "Anton")] {
+            launcher.settings.add_account(&server, name);
+            launcher.settings.set_shown(&server, name, Some(shown.into()));
+        }
+        let _ = launcher.update(Message::Account(account::Message::Of("anna".into())));
+        let json = format!(
+            r#"{{"outcome":"done","session":"s","account":{},"reached":{{"mastery":300,
+            "geode_mastery":41,"power_rank":21840,"classes":12,"seconds":1234567,
+            "best_class":{{"name":"Lunar Lancer","level":30}}}}}},"characters":[{{"name":"carl",
+            "reached":{{"mastery":512,"power_rank":null,"seconds":7200}}}}]}}"#,
+            ABOUT.trim_end_matches('}')
+        )
+        .replace("Hero_One", "Zoe");
+        answers(&mut launcher, "anna", account::Act::Open, &json);
+        assert_eq!(launcher.sorted(), launcher.accounts());
+        for (words, order) in [
+            ("Name", ["carl", "bert", "anna"]),
+            ("Power Rank", ["anna", "carl", "bert"]),
+            ("Mastery Rank", ["carl", "anna", "bert"]),
+            ("Time played", ["anna", "carl", "bert"]),
+        ] {
+            let _ = launcher.update(Message::Order(match words {
+                "Name" => Order::Name,
+                "Power Rank" => Order::Power,
+                "Mastery Rank" => Order::Mastery,
+                _ => Order::Time,
+            }));
+            assert_eq!(launcher.sorted(), order, "{words}");
+        }
+        press(&mut launcher, "As added", "account-sort");
+        assert_eq!(launcher.settings.order, Order::Added);
+        let _ = launcher.update(Message::Order(Order::Power));
+        keys::tests::each_look(|shade, size, look| {
+            let _ = launcher.update(Message::Shade(shade));
+            let theme = launcher.theme.clone();
+            keys::tests::Window::new(view::view(&launcher), size)
+                .save(&theme, &format!("account-sorted-{look}"));
+        });
+    }
+
     fn escape(launcher: &mut Launcher) {
         for event in iced_test::simulator::tap_key(Named::Escape, None) {
             if let iced::Event::Keyboard(event) = event {
@@ -3889,6 +4329,24 @@ pub mod tests {
         let ended = r#"{"outcome":"signed_out","why":"Sign in again."}"#;
         answers(&mut launcher, "anna", Act::Keep, ended);
         assert!(!launcher.account.is_signed_in() && launcher.account.about.is_none());
+    }
+
+    #[test]
+    fn a_network_players_character_has_no_password_or_second_step() {
+        let own = tempfile::tempdir().unwrap();
+        let mut launcher = page_ready(own.path());
+        opened(&mut launcher, "");
+        let words =
+            ["Change password", "Two-factor sign-in (2FA)", "Change address", "Apps", "Login name"];
+        let sees = |launcher: &Launcher, words: &str| {
+            iced_test::simulator(view::view(launcher)).find(words).is_ok()
+        };
+        assert!(words.iter().all(|one| sees(&launcher, one)));
+        launcher.account.by_network = true;
+        launcher.account.about.as_mut().unwrap().apps.clear();
+        assert!(!words.iter().any(|one| sees(&launcher, one)));
+        assert!(sees(&launcher, "Change name"));
+        press(&mut launcher, "", "account-of-the-network");
     }
 
     #[test]
