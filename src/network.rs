@@ -242,8 +242,8 @@ pub enum Message {
     WhyBanned,
     /// The addresses of the servers that banned this Network account, unless the Network was silent.
     Bans(String, Option<Vec<String>>),
-    /// What the characters of a Network account have reached on the server with this address.
-    Reached(String, Vec<Other>),
+    /// The characters that the server with this address has of this Network account.
+    Reached(String, String, Result<Vec<Other>, String>),
     SignOut(String),
     Site,
 }
@@ -512,6 +512,13 @@ pub fn tag() -> &'static str {
 impl Page {
     fn text(&self, field: Field) -> &str {
         &self.typed[field as usize]
+    }
+
+    /// Why the last step failed, and the names typed here, to keep them out of the log.
+    pub fn wrong(&self) -> Option<(&str, [&str; 4])> {
+        let names = [Field::User, Field::Email, Field::Login, Field::Name];
+        let trouble = self.trouble.as_ref()?;
+        Some((&trouble.why, names.map(|field| self.text(field).trim())))
     }
 
     fn fields(&self, invite_only: bool) -> Vec<Field> {
@@ -809,7 +816,11 @@ impl Launcher {
                 }
                 match answer {
                     Ok(signed) => self.sign_in_answered(Ok(signed)),
-                    Err(Entry::Refused(refused)) => self.sign_in_answered(Err(refused)),
+                    Err(Entry::Refused(refused)) => {
+                        // Who may not play now still sees their characters.
+                        let task = self.sign_in_answered(Err(refused));
+                        Task::batch([task, self.ask_reached()])
+                    }
                     Err(Entry::SignedOut(trouble)) => {
                         if let Some(user) = self.entering.take() {
                             let _ = self.drop_network(&user);
@@ -819,6 +830,9 @@ impl Launcher {
                         task
                     }
                     Err(Entry::New { claim, new, names }) => {
+                        if !another {
+                            self.say("The server has no character of this Network account.");
+                        }
                         self.network.close();
                         (self.network.claim, self.network.new) = (claim, new);
                         self.network.names = names;
@@ -850,9 +864,14 @@ impl Launcher {
                 let covered = self.network.step.is_some() || self.settings_open || self.bug.open;
                 if covered || self.signing_in { Task::none() } else { self.tell_ban(user) }
             }
-            Message::Reached(server, all) => {
+            Message::Reached(server, user, Ok(all)) => {
+                self.lists(&server, &user, &all);
                 let all = all.into_iter();
                 self.reached.extend(all.map(|one| ((server.clone(), one.name), one.reached)));
+                Task::none()
+            }
+            Message::Reached(_, _, Err(why)) => {
+                self.say(&format!("The characters are not known: {why}"));
                 Task::none()
             }
             Message::WhyBanned => match self.plays_with().filter(|user| self.bans(user)) {
@@ -951,17 +970,62 @@ impl Launcher {
         let but: Vec<&str> = characters.iter().map(|one| one.name.as_str()).chain([name]).collect();
         self.forget_characters_of(user, &but);
         for one in characters {
-            if !is_marked(server, &one.name)
-                && let Err(why) = kept::save(server, &one.name, MARK)
-            {
-                self.trouble = Some((app::Place::Files, why));
-                continue;
+            if self.adds(server, user, &one.name) {
+                self.settings.set_shown(server, &one.name, one.shown.clone());
             }
-            self.settings.add_account(server, &one.name);
-            self.settings.set_network(server, &one.name, true);
-            self.settings.set_with(server, &one.name, Some(user));
-            self.settings.set_shown(server, &one.name, one.shown.clone());
         }
+    }
+
+    /// Keeps `name` as a character of `user` on `server`. False when that cannot be kept.
+    fn adds(&mut self, server: &str, user: &str, name: &str) -> bool {
+        if !is_marked(server, name)
+            && let Err(why) = kept::save(server, name, MARK)
+        {
+            self.trouble = Some((app::Place::Files, why));
+            return false;
+        }
+        self.settings.add_account(server, name);
+        self.settings.set_network(server, name, true);
+        self.settings.set_with(server, name, Some(user));
+        true
+    }
+
+    /// Adds the characters that `server` has of `user` to those known here. None is taken away: a
+    /// server that cannot read them now names none.
+    fn lists(&mut self, server: &str, user: &str, all: &[Other]) {
+        // They may have signed out meanwhile.
+        if !self.settings.networks.iter().any(|one| one == user) {
+            return;
+        }
+        let is_new = self.settings.networks_new_on(server).contains(&user);
+        let mut changed = false;
+        for one in all {
+            if self.settings.network_of(server, &one.name) != Some(user) {
+                if !self.adds(server, user, &one.name) {
+                    continue;
+                }
+                changed = true;
+            }
+            if one.shown.is_some() && self.settings.shown(server, &one.name) != one.shown.as_deref()
+            {
+                self.settings.set_shown(server, &one.name, one.shown.clone());
+                changed = true;
+            }
+        }
+        if is_new {
+            self.say(&format!("The server has {} characters of a Network account.", all.len()));
+        }
+        if !changed {
+            return;
+        }
+        // The Network account that was picked plays its first character now.
+        if self.server.as_deref() == Some(server) && self.picked.as_deref() == Some(user) {
+            let first = self.characters_of(user).first().map(|name| (*name).to_owned());
+            if let Some(first) = first {
+                (self.picked, self.settings.name) = (None, first);
+            }
+        }
+        self.save();
     }
 
     /// The Network account that the main button plays with.
@@ -1051,20 +1115,22 @@ impl Launcher {
         }))
     }
 
-    /// Asks the open server what the characters here have reached, where the window shows it.
+    /// Asks the open server for the characters of the Network accounts that have none here yet, as
+    /// on a new PC, and of all where the window shows what they have reached.
     pub fn ask_reached(&self) -> Task<app::Message> {
         let shown = self.settings.layout == Layout::Side && self.settings.stats;
         let (Some(server), Some(info)) = (&self.server, &self.info) else { return Task::none() };
-        if !shown || !self.knows_network() {
+        if !self.knows_network() {
             return Task::none();
         }
-        Task::batch(self.networks_here().into_iter().map(|user| {
+        let users = if shown { self.networks_here() } else { self.new_networks() };
+        Task::batch(users.into_iter().map(|user| {
             let (agent, info, server) = (self.agent.clone(), info.clone(), server.clone());
             let user = user.to_owned();
             work(move || {
-                let pass = pass(&agent, &info, Some(&user), false).ok();
-                let all = pass.map(|pass| play::characters(&agent, &info, &pass));
-                send(Message::Reached(server, all.unwrap_or_default()))
+                let pass = pass(&agent, &info, Some(&user), false).map_err(|trouble| trouble.why);
+                let all = pass.and_then(|pass| play::characters(&agent, &info, &pass));
+                send(Message::Reached(server, user, all))
             })
         }))
     }
@@ -1116,13 +1182,14 @@ impl Launcher {
                     self.settings.networks.push(username.clone());
                 }
                 self.save();
+                self.say("Signed in to the Network.");
                 let bans = self.ask_bans();
                 let goes_on = self.then_play || !self.servers.open;
                 if self.knows_network() && goes_on {
                     self.network.close();
                     return Task::batch([bans, self.enter_network(Some(username))]);
                 }
-                Task::batch([bans, self.network.go(Step::Account)])
+                Task::batch([bans, self.ask_reached(), self.network.go(Step::Account)])
             }
             Reply::Changed => {
                 let task = self.network.go(Step::SignIn);
@@ -1361,7 +1428,8 @@ pub fn view(app: &Launcher, step: Step) -> Part<'_> {
     if step == Step::Account {
         form = form.extend(app.settings.networks.iter().map(|user| {
             let name = container(strong(hidden(user), 16.0)).width(Length::Fill).clip(true);
-            let out = link(t!("view.sign_out"), send(Message::SignOut(user.clone())));
+            let out =
+                link(t!("view.sign_out"), app::Message::AskOut(app::Leaver::Network(user.clone())));
             row![name, out].spacing(10).align_y(Alignment::Center).into()
         }));
     }
@@ -1741,6 +1809,71 @@ pub mod tests {
         let _ = launcher.update(send(Message::Entered(server.clone(), Err(new()))));
         assert!(launcher.accounts().is_empty(), "nobody is left there");
         assert!(!is_marked(&server, "nw_c1"));
+    }
+
+    #[test]
+    fn characters_come_without_playing_first() {
+        let own = tempfile::tempdir().unwrap();
+        let mut launcher = joining(own.path());
+        let server = launcher.server.clone().unwrap();
+        assert_ne!(launcher.settings.layout, Layout::Side);
+        assert_eq!(launcher.ask_reached().units(), 0, "nobody is signed in");
+        launcher.settings.networks = vec!["first".into()];
+        assert_eq!(launcher.ask_reached().units(), 1, "nothing is known of them on this PC");
+        let told = |user: &str, all: &str| {
+            let all = serde_json::from_str(all).unwrap();
+            send(Message::Reached(server.clone(), user.into(), Ok(all)))
+        };
+        let _ = launcher.update(told("first", "[]"));
+        let failed = Message::Reached(server.clone(), "first".into(), Err("It is full.".into()));
+        let _ = launcher.update(send(failed));
+        assert!(launcher.accounts().is_empty() && launcher.trouble.is_none());
+        assert_eq!(launcher.ask_reached().units(), 1, "it asks again");
+
+        // A server of before tells no In-Game Name.
+        let all = r#"[{"name": "nw_g1", "shown": "Anna", "reached": {"mastery": 7}},
+            {"name": "nw_g2", "reached": {}}]"#;
+        let _ = launcher.update(told("gone", all));
+        assert!(launcher.accounts().is_empty(), "nobody signed in plays them");
+        let _ = launcher.update(told("first", all));
+        assert_eq!(launcher.accounts(), ["nw_g1", "nw_g2"]);
+        assert_eq!(launcher.characters_of("first"), ["nw_g1", "nw_g2"]);
+        assert!(is_marked(&server, "nw_g1") && is_marked(&server, "nw_g2"));
+        assert_eq!(["nw_g1", "nw_g2"].map(|name| launcher.label(name)), ["Anna", "Character 2"]);
+        assert_eq!(launcher.reached("nw_g1").unwrap().mastery, 7);
+        assert!(Settings::load(own.path()).accounts(&server).eq(["nw_g1", "nw_g2"]));
+        assert_eq!(launcher.ask_reached().units(), 0, "they are known now");
+        looks(&mut launcher, "characters-came");
+
+        // One named no more stays until its player goes in, and keeps its name.
+        let _ = launcher.update(told("first", r#"[{"name": "nw_g1", "reached": {}}]"#));
+        assert_eq!(launcher.accounts(), ["nw_g1", "nw_g2"]);
+        assert_eq!(launcher.label("nw_g1"), "Anna");
+
+        // Who was picked before their characters came plays one of them.
+        launcher.settings.networks.push("second".into());
+        // Its line lies below what the window shows at first.
+        let _ = launcher.update(crate::app::Message::PickNetwork("second".into()));
+        assert_eq!(launcher.chosen_network(), Some("second"));
+        let _ = launcher.update(told("second", r#"[{"name": "nw_h1", "reached": {}}]"#));
+        assert_eq!((launcher.chosen_network(), launcher.chosen()), (None, Some("nw_h1")));
+        for name in ["nw_g1", "nw_g2", "nw_h1"] {
+            let _ = kept::forget(&server, name);
+        }
+    }
+
+    #[test]
+    fn the_log_tells_why_a_sign_in_failed() {
+        let own = tempfile::tempdir().unwrap();
+        let mut launcher = joining(own.path());
+        press(&mut launcher, "Sign in with a Network account", "network-log.png");
+        typed(&mut launcher, Field::User, "someone");
+        typed(&mut launcher, Field::Password, "correct horse");
+        let why = "No: someone, someone@example.org.";
+        tell(&mut launcher, Err(Trouble::plain(why)));
+        let log = std::fs::read_to_string(own.path().join(crate::log::FILE)).unwrap();
+        assert!(log.contains("error: No: (account), (left out)"), "{log}");
+        assert!(!log.contains("someone") && !log.contains("horse"), "{log}");
     }
 
     #[test]

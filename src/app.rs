@@ -114,6 +114,13 @@ fn first_window(settings: &Settings) -> window::Settings {
     }
 }
 
+/// Who may sign out: an account with a password of its own, or a Network account.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Leaver {
+    Account(String),
+    Network(String),
+}
+
 #[derive(Clone)]
 pub enum Message {
     ServerTyped(String),
@@ -129,6 +136,10 @@ pub enum Message {
     Keep(bool),
     SignIn,
     SignOut(String),
+    /// Asks whether to sign this one out.
+    AskOut(Leaver),
+    /// The answer to that.
+    Out(bool),
     /// Chooses who plays.
     Pick(String),
     PickNetwork(String),
@@ -338,6 +349,8 @@ pub struct Launcher {
     pub name_hidden: bool,
     /// The accounts whose login names are shown.
     pub revealed: BTreeSet<String>,
+    /// Who signs out once the player says yes.
+    pub leaver: Option<Leaver>,
     pub password: String,
     /// The code typed after the password.
     pub code: String,
@@ -479,6 +492,7 @@ impl Launcher {
             name: settings.name.clone(),
             name_hidden: !settings.name.is_empty(),
             revealed: BTreeSet::new(),
+            leaver: None,
             password: String::new(),
             code: String::new(),
             asks_code: None,
@@ -580,12 +594,19 @@ impl Launcher {
         let server = self.info.as_ref().and_then(|info| info.theme.as_deref());
         let season = self.settings.theme.season(server, chrono::Utc::now());
         let own = self.info.as_ref().and_then(|info| info.colours);
+        // New Dawn's two colours are the launcher's own, so a server with them gets the usual look.
+        let own = own.map(|own| (look::hex(own.accent), look::hex(own.main)));
+        let own = own.filter(|own| *own != (look::DARK.lamp, look::DARK.board));
         // An event changes the colours only for a player who picked it.
         let mut colours = match (self.settings.theme, own) {
             (Pick::One(season), _) => season.colours(light),
-            (_, Some(own)) => seasons::of_server(look::hex(own.accent), look::hex(own.main), light),
-            _ if light => look::LIGHT,
-            _ => look::DARK,
+            (Pick::Automatic | Pick::Never, Some((accent, main))) => {
+                seasons::of_server(accent, main, light)
+            }
+            (Pick::Never, None) if light => look::LIGHT,
+            (Pick::Never, None) => look::DARK,
+            _ if light => look::YELLOW_LIGHT,
+            _ => look::YELLOW,
         };
         self.season = season;
         appearance::apply(&mut colours, self.settings.own_colours.get(light));
@@ -1667,6 +1688,7 @@ impl Launcher {
     pub fn update(&mut self, message: Message) -> Task<Message> {
         let before =
             (self.trouble.clone(), self.explorer.trouble.clone(), self.shots.trouble.clone());
+        let wrong = self.network.wrong().map(|(why, _)| why.to_owned());
         let theme = self.dress();
         let task = self.act(message);
         let task = Task::batch([task, self.play_next()]);
@@ -1685,6 +1707,12 @@ impl Launcher {
         let shots = self.shots.trouble.as_ref().filter(|_| self.shots.trouble != before.2);
         for why in now.map(|(_, why)| why).into_iter().chain(explorer).chain(shots) {
             self.log.error(why, &self.login_names());
+        }
+        if let Some((why, typed)) =
+            self.network.wrong().filter(|now| Some(now.0) != wrong.as_deref())
+        {
+            let names = [self.login_names(), typed.to_vec()].concat();
+            self.log.error(&log::scrub(why, &names), &[]);
         }
         task
     }
@@ -1745,6 +1773,7 @@ impl Launcher {
         self.name.clear();
         self.banners.clear();
         self.revealed.clear();
+        self.leaver = None;
         self.explorer = Explorer::default();
         self.home = home::Home::default();
         self.changes = changes::Changes::default();
@@ -1998,6 +2027,17 @@ impl Launcher {
                 if let Some(user) = user {
                     return self.network_page(network::Message::SignOut(user));
                 }
+            }
+            Message::AskOut(leaver) => self.leaver = Some(leaver),
+            Message::Out(yes) => {
+                let out = match self.leaver.take().filter(|_| yes) {
+                    Some(Leaver::Account(name)) => Message::SignOut(name),
+                    Some(Leaver::Network(user)) => {
+                        Message::Network(network::Message::SignOut(user))
+                    }
+                    None => return Task::none(),
+                };
+                return self.update(out);
             }
             Message::ShowAccounts => {
                 self.signing_up = false;
@@ -2683,7 +2723,12 @@ impl Launcher {
             Named::Tab => {
                 let over = self.settings_open || self.bug.open || self.network.step.is_some();
                 let over = over || self.is_menu_shown();
-                return keys::step(modifiers.shift(), over);
+                let within = if self.leaver.is_some() {
+                    Some(keys::ASKS)
+                } else {
+                    over.then_some(keys::OVER)
+                };
+                return keys::step(modifiers.shift(), within);
             }
             Named::ArrowDown | Named::ArrowUp | Named::PageDown | Named::PageUp
                 if (self.at_home() || self.at_changes())
@@ -2699,7 +2744,9 @@ impl Launcher {
                 let list = if self.at_home() { home::LIST } else { changes::LIST };
                 return operation::scroll_by(list, AbsoluteOffset { x: 0.0, y: by });
             }
+            Named::Escape if self.leaver.is_some() => self.leaver = None,
             // Whatever the window asks over the rest, Enter is no answer to it and starts no game.
+            Named::Enter if self.leaver.is_some() => {}
             Named::Enter if self.bug.open => {}
             Named::Enter if self.network.step.is_some() => {}
             Named::Escape if self.network.step.is_some() => {
@@ -3036,7 +3083,22 @@ pub mod tests {
 
         launcher.games.clear();
         press(&mut launcher, "Sign out", "after");
-        assert_eq!(launcher.accounts(), ["bert"]);
+        look_at(&mut launcher, "sure", keys::ASKS);
+        press(&mut launcher, "No", "sure");
+        assert_eq!((launcher.accounts(), &launcher.leaver), (vec!["anna", "bert"], &None));
+        press(&mut launcher, "Sign out", "after-no");
+        launcher.trouble = None;
+        for key in [Named::Enter, Named::Escape] {
+            assert!(launcher.leaver.is_some());
+            for event in iced_test::simulator::tap_key(key, None) {
+                let iced::Event::Keyboard(event) = event else { continue };
+                let _ = launcher.key(&event);
+            }
+        }
+        assert!(launcher.leaver.is_none() && launcher.trouble.is_none(), "Enter plays nothing");
+        press(&mut launcher, "Sign out", "after-escape");
+        press(&mut launcher, "Yes", "sure-again");
+        assert_eq!((launcher.accounts(), &launcher.leaver), (vec!["bert"], &None));
     }
 
     #[test]
@@ -3399,7 +3461,12 @@ pub mod tests {
         press(&mut launcher, "Snowfest", "season-settings");
         assert_eq!(Settings::load(own.path()).theme, Pick::One(&seasons::ALL[13]));
         assert!(launcher.theme != plain && !launcher.moves(), "Settings lie over it");
-        press(&mut launcher, "Automatic", "season-snowfest-settings");
+        press(&mut launcher, "Yellow", "season-snowfest-settings");
+        assert_eq!(Settings::load(own.path()).theme, Pick::Yellow);
+        assert_eq!(launcher.colours, look::YELLOW);
+        press(&mut launcher, "Automatic", "season-yellow-settings");
+        assert_eq!(launcher.colours, look::YELLOW, "it is the usual look");
+        let usual = launcher.theme.clone();
         let mut info = launcher.info.clone().unwrap();
         for (theme, shown) in [("shadowseve", "shadowseve"), ("lunar", "lunar"), ("other", "")] {
             info.theme = Some(theme.into());
@@ -3412,17 +3479,24 @@ pub mod tests {
             let year = seasons::of_the_year(chrono::Utc::now()).key;
             let shown = if shown.is_empty() { year } else { shown };
             assert_eq!(launcher.season.map(|season| season.key), Some(shown));
-            assert_eq!(launcher.theme, plain, "the server's event keeps the launcher's colours");
+            assert_eq!(launcher.theme, usual, "the server's event keeps the launcher's colours");
         }
+        let colours = |accent: &str, main: &str| {
+            let text = format!(
+                r#"{{"name":"","login":"","game":"","build":"","colours":{{"accent":"{accent}","main":"{main}"}}}}"#
+            );
+            serde_json::from_str::<ServerInfo>(&text).unwrap().colours
+        };
+        info.colours = colours("#ffc526", "#4a1fa3");
+        let server = launcher.server.clone().unwrap();
+        let _ =
+            launcher.update(Message::Looked(server, Ok(Box::new(info.clone())), Ok(None), None));
+        assert_eq!(launcher.theme, usual, "New Dawn's colours are the launcher's own");
         info.name = "Red Hill".into();
-        info.colours = serde_json::from_str::<ServerInfo>(
-            r##"{"name":"","login":"","game":"","build":"","colours":{"accent":"#ff4030","main":"#701010"}}"##,
-        )
-        .unwrap()
-        .colours;
+        info.colours = colours("#ff4030", "#701010");
         let server = launcher.server.clone().unwrap();
         let _ = launcher.update(Message::Looked(server, Ok(Box::new(info)), Ok(None), None));
-        assert!(launcher.theme != plain && launcher.title().contains("Red Hill"));
+        assert!(launcher.theme != usual && launcher.title().contains("Red Hill"));
         launcher.settings_open = false;
         launcher.still = false;
         assert!(launcher.moves());

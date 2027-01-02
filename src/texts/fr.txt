@@ -13,6 +13,10 @@ play = Jouer
 start_this_one_with_the_others = Lancer celui-ci avec les autres qui sont cochés
 together = Ensemble
 sign_out = Déconnexion
+are_you_sure = Vraiment ?
+about_signing_out = {name} sera déconnecté de ce launcher. Les personnages sont conservés. Pour y rejouer ici, il faudra se reconnecter.
+yes = Oui
+no = Non
 play_together = Jouer à {together} ensemble
 arrange_the_windows = Disposer les fenêtres
 add_an_account = Ajouter un compte
@@ -73,6 +77,7 @@ options = Options
 colours = Couleurs
 text_size = Taille du texte
 automatic = Automatique
+yellow = Jaune
 none = Aucun
 theme = Thème
 show_playing_on_on_discord = Afficher "Joue sur {name}" sur Discord
@@ -511,6 +516,7 @@ news = Nouvelles
 patch_notes = Notes de mise à jour
 nothing_to_show = Le serveur n'a rien à montrer ici pour l'instant.
 look_again = Regarder de nouveau
+still_being_worked_on = Cet onglet est encore en travaux. Il n'est pas définitif et va changer.
 
 [changes]
 updates = Mises à jour

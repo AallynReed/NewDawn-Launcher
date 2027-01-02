@@ -245,6 +245,9 @@ pub struct Best {
 #[derive(Debug, Clone, Deserialize)]
 pub struct Other {
     pub name: String,
+    /// Its In-Game Name, from a server that tells it here.
+    #[serde(default)]
+    pub shown: Option<String>,
     pub reached: Reached,
 }
 

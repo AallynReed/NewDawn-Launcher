@@ -452,7 +452,7 @@ fn overview<'a>(app: &'a Launcher, page: &'a Page, user: &'a str) -> Part<'a> {
             fact(t!("network.signed_in_now"), ink(places)),
         ],
     ];
-    let out = app::Message::Network(network::Message::SignOut(user.to_owned()));
+    let out = app::Message::AskOut(app::Leaver::Network(user.to_owned()));
     let site = app::Message::Network(network::Message::Site);
     let buttons = row![plain(t!("account_view.open_the_website"), Some(site))]
         .push(link(t!("view.sign_out"), out))

@@ -225,14 +225,17 @@ impl<Message> Widget<Message, Theme, Renderer> for Reach<'_, Message> {
 /// The part of the window that Tab stays in while it lies over the rest.
 pub const OVER: &str = "over";
 
-/// Moves the keyboard to the next thing, or the one before it when `back`, inside [`OVER`] when
-/// something lies `over` the window.
-pub fn step<T: Send + 'static>(back: bool, over: bool) -> Task<T> {
-    let moved = match (back, over) {
-        (false, false) => operate(focusable::focus_next()),
-        (true, false) => operate(focusable::focus_previous()),
-        (false, true) => operate(scope(Id::new(OVER), focusable::focus_next())),
-        (true, true) => operate(scope(Id::new(OVER), focusable::focus_previous())),
+/// The same for a question, which may lie over such a part.
+pub const ASKS: &str = "asks";
+
+/// Moves the keyboard to the next thing, or the one before it when `back`, `within` the part of the
+/// window that lies over the rest.
+pub fn step<T: Send + 'static>(back: bool, within: Option<&'static str>) -> Task<T> {
+    let moved = match (back, within) {
+        (false, None) => operate(focusable::focus_next()),
+        (true, None) => operate(focusable::focus_previous()),
+        (false, Some(part)) => operate(scope(Id::new(part), focusable::focus_next())),
+        (true, Some(part)) => operate(scope(Id::new(part), focusable::focus_previous())),
     };
     moved.chain(operate(Reveal::default()))
 }

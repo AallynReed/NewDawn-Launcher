@@ -101,10 +101,15 @@ fn written(colour: Color) -> String {
 
 /// Puts the player's `own` colours in the place of those in `colours`.
 pub fn apply(colours: &mut Colours, own: &BTreeMap<String, String>) {
+    let same = colours.picked == colours.board;
     for spot in spots() {
         if let Some(colour) = own.get(spot.key).and_then(|text| read(text)) {
             (spot.set)(colours, colour);
         }
+    }
+    // What is picked looks like the other buttons, unless the theme has a colour of its own for it.
+    if same || own.contains_key("board") {
+        (colours.picked, colours.picked_ink) = (colours.board, colours.ink);
     }
     // What the mouse is over follows its button.
     if own.contains_key("board") {
@@ -486,6 +491,19 @@ mod tests {
         let _ = launcher.update(send(Message::ResetAll));
         assert_eq!(launcher.colours, look::DARK);
         assert!(!is_hard_to_read(&look::DARK) && !is_hard_to_read(&look::LIGHT));
+    }
+
+    #[test]
+    fn what_is_picked_follows_the_players_colours() {
+        let own = |key: &str| BTreeMap::from([(key.to_owned(), "#112233".to_owned())]);
+        let mut colours = look::YELLOW;
+        apply(&mut colours, &own("ground"));
+        assert_eq!(colours.picked, look::YELLOW.picked);
+        apply(&mut colours, &own("board"));
+        assert_eq!((colours.picked, colours.picked_ink), (hex(0x112233), colours.ink));
+        let mut colours = look::DARK;
+        apply(&mut colours, &own("ink"));
+        assert_eq!((colours.picked, colours.picked_ink), (colours.board, hex(0x112233)));
     }
 
     #[test]

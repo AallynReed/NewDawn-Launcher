@@ -13,6 +13,10 @@ play = Играть
 start_this_one_with_the_others = Запустить вместе с другими отмеченными
 together = Вместе
 sign_out = Выйти
+are_you_sure = Точно выйти?
+about_signing_out = {name}: выход из этого лаунчера. Персонажи сохранятся. Чтобы снова играть ими здесь, нужно войти ещё раз.
+yes = Да
+no = Нет
 play_together = Запустить вместе: {together}
 arrange_the_windows = Расставить окна
 add_an_account = Добавить аккаунт
@@ -73,6 +77,7 @@ options = Параметры
 colours = Цвета
 text_size = Размер текста
 automatic = Автоматически
+yellow = Жёлтая
 none = Нет
 theme = Тема
 show_playing_on_on_discord = Показывать "Играет на {name}" в Discord
@@ -511,6 +516,7 @@ news = Новости
 patch_notes = Список изменений
 nothing_to_show = Серверу сейчас нечего здесь показать.
 look_again = Проверить снова
+still_being_worked_on = Эта вкладка ещё в работе. Это не окончательный вариант, она изменится.
 
 [changes]
 updates = Обновления

@@ -277,9 +277,13 @@ pub fn view(app: &Launcher) -> Part<'_> {
         .map(|_| steady(t!("home.look_again"), (!home.asking).then(|| send(Message::Again))));
     let top = row![column![].push(players).push(nothing).width(Length::Fill)].push(again);
     let top = top.spacing(16).align_y(Alignment::Center);
+    let unfinished = words(t!("home.still_being_worked_on"), 14.0, look::INK_2);
+    let unfinished = container(unfinished).padding([8, 16]).width(Length::Fill);
+    let unfinished = unfinished.style(look::card);
     let all = column![top]
         .push(trouble.map(|why| words(why, 14.0, look::BAD)))
         .push(Column::with_children(blocks).spacing(12))
+        .push(unfinished)
         .push(source())
         .spacing(12);
     let all =
