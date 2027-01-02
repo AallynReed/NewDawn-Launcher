@@ -1,6 +1,6 @@
 [package]
 name = "newdawn-launcher"
-version = "2027.1.2-beta"
+version = "2027.1.3-beta"
 edition = "2024"
 license = "AGPL-3.0-or-later"
 repository = "https://github.com/TRV-NewDawn/NewDawn-Launcher"

@@ -49,7 +49,7 @@ mod wheel;
 #[cfg(target_os = "linux")]
 mod x11;
 
-pub const VERSION: &str = "2027.01.02b";
+pub const VERSION: &str = "2027.01.03b";
 
 fn main() -> iced::Result {
     log_panics();
