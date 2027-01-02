@@ -97,14 +97,21 @@ pub enum Pick {
     #[default]
     Automatic,
     Never,
+    /// The launcher's yellow look on every server, with what falls as in `Automatic`.
+    Yellow,
     One(&'static Season),
 }
 
 const NEVER: &str = "none";
+const YELLOW: &str = "yellow";
 
 impl From<String> for Pick {
     fn from(key: String) -> Self {
-        if key == NEVER { Self::Never } else { by_key(&key).map_or(Self::Automatic, Self::One) }
+        match key.as_str() {
+            NEVER => Self::Never,
+            YELLOW => Self::Yellow,
+            key => by_key(key).map_or(Self::Automatic, Self::One),
+        }
     }
 }
 
@@ -113,6 +120,7 @@ impl From<Pick> for String {
         match pick {
             Pick::Automatic => "automatic",
             Pick::Never => NEVER,
+            Pick::Yellow => YELLOW,
             Pick::One(season) => season.key,
         }
         .into()
@@ -125,7 +133,9 @@ impl Pick {
         match self {
             Self::Never => None,
             Self::One(season) => Some(season),
-            Self::Automatic => Some(server.and_then(by_key).unwrap_or_else(|| of_the_year(now))),
+            Self::Automatic | Self::Yellow => {
+                Some(server.and_then(by_key).unwrap_or_else(|| of_the_year(now)))
+            }
         }
     }
 }
@@ -201,6 +211,8 @@ fn made(lamp: Color, board: Color, light: bool) -> Colours {
         edge: on(base.edge, &back, 3.2),
         board,
         board_hover: mix(board, if light { Color::BLACK } else { Color::WHITE }, 0.09),
+        picked: board,
+        picked_ink: base.ink,
         lamp,
         lamp_hover: mix(lamp, Color::WHITE, 0.25),
         lamp_ink: base.lamp_ink,
@@ -258,9 +270,10 @@ mod tests {
         assert_eq!(shown(Pick::Automatic, None), Some("winter"));
         assert_eq!(shown(Pick::Automatic, Some("snowfest")), Some("snowfest"));
         assert_eq!(shown(Pick::Automatic, Some("something new")), Some("winter"));
+        assert_eq!(shown(Pick::Yellow, Some("snowfest")), Some("snowfest"));
         assert_eq!(shown(Pick::Never, Some("snowfest")), None);
         assert_eq!(shown(Pick::One(&ALL[4]), Some("snowfest")), Some("renewus"));
-        for pick in [Pick::Automatic, Pick::Never, Pick::One(&ALL[7])] {
+        for pick in [Pick::Automatic, Pick::Never, Pick::Yellow, Pick::One(&ALL[7])] {
             assert_eq!(Pick::from(String::from(pick)), pick);
         }
         assert_eq!(Pick::from("something new".to_owned()), Pick::Automatic);

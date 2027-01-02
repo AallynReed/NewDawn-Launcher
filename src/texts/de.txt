@@ -13,6 +13,10 @@ play = Spielen
 start_this_one_with_the_others = Mit den anderen angehakten zusammen starten
 together = Zusammen
 sign_out = Abmelden
+are_you_sure = Wirklich abmelden?
+about_signing_out = {name} wird von diesem Launcher abgemeldet. Die Charaktere bleiben erhalten. Um hier wieder mit ihnen zu spielen, ist eine neue Anmeldung nötig.
+yes = Ja
+no = Nein
 play_together = {together} zusammen spielen
 arrange_the_windows = Fenster anordnen
 add_an_account = Konto hinzufügen
@@ -73,6 +77,7 @@ options = Optionen
 colours = Farben
 text_size = Textgröße
 automatic = Automatisch
+yellow = Gelb
 none = Keines
 theme = Thema
 show_playing_on_on_discord = "Spielt auf {name}" auf Discord zeigen
@@ -511,6 +516,7 @@ news = Neuigkeiten
 patch_notes = Patchnotizen
 nothing_to_show = Der Server hat hier gerade nichts zu zeigen.
 look_again = Erneut nachsehen
+still_being_worked_on = An diesem Tab wird noch gearbeitet. Er ist nicht fertig und wird sich ändern.
 
 [changes]
 updates = Updates

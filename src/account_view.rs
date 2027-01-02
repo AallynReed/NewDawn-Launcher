@@ -117,19 +117,25 @@ fn listed<'a>(whole: impl Into<Part<'a>>, lit: bool, press: Message) -> Part<'a>
     reach(press, true)
 }
 
+/// The small words in a tile, which is `lit` or not.
+fn small(lit: bool) -> look::Role {
+    if lit { look::PICKED_INK } else { look::INK_2 }
+}
+
 fn network_tile<'a>(app: &'a Launcher, user: &str) -> Part<'a> {
     let most = app.characters(user);
     let under = match most {
         Some((has, most)) => t!("network.characters", has, most),
         None => network::hidden(user),
     };
+    let lit = app.own_shown() == Some(user);
     let label = column![
         strong(t!("network.title"), 15.0).wrapping(Wrapping::None),
-        words(under, 12.0, look::INK_2).wrapping(Wrapping::None),
+        words(under, 12.0, small(lit)).wrapping(Wrapping::None),
     ];
     let label = container(label).padding([3, 4]).width(Length::Fill).clip(true);
     let press = Message::Own(network_account::Message::Show(user.to_owned()));
-    listed(label, app.own_shown() == Some(user), press)
+    listed(label, lit, press)
 }
 
 fn character_tile<'a>(app: &'a Launcher, name: &str, lit: bool) -> Part<'a> {
@@ -139,7 +145,7 @@ fn character_tile<'a>(app: &'a Launcher, name: &str, lit: bool) -> Part<'a> {
             Order::Time => played(reached.seconds),
             _ => ranks(reached),
         };
-        words(said, 12.0, look::INK_2).wrapping(Wrapping::None)
+        words(said, 12.0, small(lit)).wrapping(Wrapping::None)
     }));
     let label = container(label).width(Length::Fill).clip(true);
     let whole = row![face(app, name, 32.0), label].spacing(12).align_y(Alignment::Center);

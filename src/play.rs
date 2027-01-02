@@ -108,17 +108,20 @@ pub fn ban(agent: &Agent, info: &ServerInfo, pass: &str) -> Option<Ban> {
     if said.status == 200 { serde_json::from_str(&said.text).ok() } else { None }
 }
 
-/// Asks the server what each character of the player whose `pass` it is has reached; none from one
-/// that says nothing.
-pub fn characters(agent: &Agent, info: &ServerInfo, pass: &str) -> Vec<Other> {
+/// Asks the server which characters the player whose `pass` it is has there, and what each has
+/// reached.
+pub fn characters(agent: &Agent, info: &ServerInfo, pass: &str) -> Result<Vec<Other>, String> {
     #[derive(Deserialize)]
     struct All {
         characters: Vec<Other>,
     }
-    let said = post(agent, info, "network/characters", &[("pass", pass)]);
-    let all = said.ok().filter(|said| said.status == 200);
-    let all = all.and_then(|said| serde_json::from_str::<All>(&said.text).ok());
-    all.map_or_else(Vec::new, |all| all.characters)
+    let said = post(agent, info, "network/characters", &[("pass", pass)]).map_err(Refused::why)?;
+    if said.status != 200 {
+        return Err(t!("server.the_server_answered_with_error", status = said.status));
+    }
+    let all = serde_json::from_str::<All>(&said.text);
+    let all = all.map_err(|_| t!("play.the_servers_answer_cannot_be_used").to_owned())?;
+    Ok(all.characters)
 }
 
 /// Why a sign-in failed.
@@ -138,6 +141,19 @@ pub enum Refused {
     Code { mailed: bool, wrong: bool, why: String },
     /// The server did not answer as it should; the sign-in may still be good.
     Failed(String),
+}
+
+impl Refused {
+    fn why(self) -> String {
+        match self {
+            Self::Told(why)
+            | Self::Ended(why)
+            | Self::Banned(why)
+            | Self::Name(why)
+            | Self::Code { why, .. }
+            | Self::Failed(why) => why,
+        }
+    }
 }
 
 pub fn sign_in(

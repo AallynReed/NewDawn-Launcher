@@ -10,7 +10,7 @@ use iced::widget::{
 use iced::{Alignment, Element, Length, Size, mouse};
 
 use crate::ahead;
-use crate::app::{Files, Launcher, Message, Move, Place};
+use crate::app::{Files, Launcher, Leaver, Message, Move, Place};
 use crate::files;
 use crate::keys::{self, reach};
 use crate::layouts::Board;
@@ -37,7 +37,37 @@ pub fn view(app: &Launcher) -> Part<'_> {
         None if app.settings_open => Some(settings(app)),
         None => None,
     };
-    stack![measure(&app.shown, Message::Sized), page(app)].push(over).into()
+    let asks = app.leaver.as_ref().map(|leaver| asks_out(app, leaver));
+    stack![measure(&app.shown, Message::Sized), page(app)].push(over).push(asks).into()
+}
+
+/// The name of the Network account `user`, in full once the player asked to see it.
+fn shown_user(app: &Launcher, user: &str) -> String {
+    if app.revealed.contains(user) { user.to_owned() } else { network::hidden(user) }
+}
+
+/// Asks over the window whether `leaver` is to sign out. A press beside it is a no.
+fn asks_out<'a>(app: &Launcher, leaver: &Leaver) -> Part<'a> {
+    let name = match leaver {
+        Leaver::Account(name) => app.label(name),
+        Leaver::Network(user) => shown_user(app, user),
+    };
+    let answer = |label: &'a str, yes: bool| {
+        let label = container(look::label(label).size(15)).center_x(Length::Fill);
+        let style = if yes { look::main_button } else { look::plain_button };
+        let button = button(label).padding([9, 16]).width(120).style(style);
+        reach(button.on_press(Message::Out(yes)), true)
+    };
+    let answers = row![answer(t!("view.yes"), true), answer(t!("view.no"), false)].spacing(12);
+    let said = column![
+        strong(t!("view.are_you_sure"), 20.0),
+        words(t!("view.about_signing_out", name = name), 15.0, look::INK),
+        container(answers).center_x(Length::Fill).padding(iced::Padding::ZERO.top(6)),
+    ];
+    let card = container(said.spacing(12)).id(keys::ASKS).padding(22).width(440);
+    let dim = |_: &iced::Theme| look::painted(iced::Color { a: 0.65, ..iced::Color::BLACK });
+    let behind = center(iced::widget::opaque(card.style(look::dialog))).padding(24).style(dim);
+    iced::widget::opaque(iced::widget::mouse_area(behind).on_press(Message::Out(false)))
 }
 
 /// `page` with the tabs, over it or at its side. In the latter case the launcher's version is
@@ -296,7 +326,7 @@ fn address(app: &Launcher) -> Part<'_> {
 pub fn network_head<'a>(app: &'a Launcher, user: &'a str) -> Part<'a> {
     let banned = app.bans(user);
     let revealed = app.revealed.contains(user);
-    let name = if revealed { user.to_owned() } else { network::hidden(user) };
+    let name = shown_user(app, user);
     let count = app.characters(user).filter(|(has, _)| *has > 0);
     let count = count.map(|(has, most)| t!("network.characters", has, most));
     let title = t!("network.title");
@@ -307,7 +337,7 @@ pub fn network_head<'a>(app: &'a Launcher, user: &'a str) -> Part<'a> {
     ]
     .push(banned.then(|| words(t!("view.banned"), 14.0, look::BAD)));
     let who = column![who.spacing(6).align_y(Alignment::Center), words(title, 13.0, look::INK_2)];
-    let out = Message::Network(network::Message::SignOut(user.to_owned()));
+    let out = Message::AskOut(Leaver::Network(user.to_owned()));
     let head = row![who.width(Length::Fill)]
         .push(link(t!("view.sign_out"), out))
         .spacing(14)
@@ -351,7 +381,7 @@ fn line<'a>(name: String, now: Option<&'a str>, chosen: bool, pick: Option<Messa
     let whole = whole.align_y(Alignment::Center);
     if pick.is_none() {
         let whole = container(whole).padding([6, 9]).width(Length::Fill);
-        return whole.style(look::filled(look::BOARD)).into();
+        return whole.style(look::picked).into();
     }
     let button = button(whole).padding([6, 8]).width(Length::Fill);
     reach(button.style(look::tab(chosen)).on_press_maybe(pick), true)
@@ -405,7 +435,7 @@ fn accounts(app: &Launcher) -> Part<'_> {
             .push(container(names).width(Length::Fill).clip(true))
             .push(now)
             .push(eye(!revealed, Message::Reveal(name.to_owned()), true))
-            .push(link(t!("view.sign_out"), Message::SignOut(name.to_owned())));
+            .push(link(t!("view.sign_out"), Message::AskOut(Leaver::Account(name.to_owned()))));
         container(whole.spacing(10).align_y(Alignment::Center))
             .padding([4, 14])
             .style(look::card)
@@ -680,11 +710,13 @@ fn launchers(app: &Launcher) -> Option<Part<'_>> {
 
 /// The window's main button.
 pub fn main_button<'a>(label: String, enabled: bool) -> Part<'a> {
+    let playing = !enabled && label == t!("view.playing");
+    let style = if playing { look::playing } else { look::main_button };
     let main = button(center(strong(label, 21.0)))
         .width(Length::Fill)
         .height(Length::Fixed(if enabled { 58.0 } else { 62.0 }))
         .padding(0)
-        .style(look::main_button)
+        .style(style)
         .on_press_maybe(enabled.then_some(Message::Main));
     let raised = container(space()).width(Length::Fill).height(4.0);
     let raised = enabled.then(|| raised.style(look::filled(look::RAISED)));
@@ -875,7 +907,11 @@ fn looks(app: &Launcher) -> Part<'_> {
         (t!("view.large"), TextSize::Large),
         (t!("view.larger"), TextSize::Larger),
     ];
-    let mut themes = vec![(t!("view.automatic"), Pick::Automatic), (t!("view.none"), Pick::Never)];
+    let mut themes = vec![
+        (t!("view.automatic"), Pick::Automatic),
+        (t!("view.yellow"), Pick::Yellow),
+        (t!("view.none"), Pick::Never),
+    ];
     themes.extend(seasons::ALL.iter().map(|season| (season.label(), Pick::One(season))));
     let layout = row(layouts
         .iter()

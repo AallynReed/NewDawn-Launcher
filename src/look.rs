@@ -42,6 +42,9 @@ pub struct Colours {
     pub edge: Color,
     pub board: Color,
     pub board_hover: Color,
+    /// The tab and the account that are picked, and the words on them.
+    pub picked: Color,
+    pub picked_ink: Color,
     pub lamp: Color,
     pub lamp_hover: Color,
     pub lamp_ink: Color,
@@ -62,6 +65,8 @@ pub const DARK: Colours = Colours {
     edge: hex(0x8f86cc),
     board: hex(0x4a1fa3),
     board_hover: hex(0x5f2bc4),
+    picked: hex(0x4a1fa3),
+    picked_ink: hex(0xffffff),
     lamp: hex(0xffc526),
     lamp_hover: hex(0xffd95e),
     lamp_ink: hex(0x0d1230),
@@ -81,6 +86,8 @@ pub const LIGHT: Colours = Colours {
     edge: hex(0x7d74a8),
     board: hex(0xdccdfa),
     board_hover: hex(0xcbb5f7),
+    picked: hex(0xdccdfa),
+    picked_ink: hex(0x0d1230),
     lamp: hex(0xffc526),
     lamp_hover: hex(0xffd95e),
     lamp_ink: hex(0x0d1230),
@@ -88,6 +95,28 @@ pub const LIGHT: Colours = Colours {
     link: hex(0x4a1fa3),
     bad: hex(0xa3263f),
     lit: hex(0xfff3b0),
+};
+
+/// The launcher's usual look: what is picked has the yellow of the game's windows.
+pub const YELLOW: Colours = Colours {
+    line: hex(0x6b5f5c),
+    board: hex(0x212054),
+    board_hover: hex(0x4a3f4c),
+    picked: hex(0xffc526),
+    picked_ink: hex(0x0d1230),
+    link: hex(0xffc526),
+    lit: hex(0x493d44),
+    ..DARK
+};
+
+pub const YELLOW_LIGHT: Colours = Colours {
+    line: hex(0xdcc795),
+    board: hex(0xfbe9b4),
+    board_hover: hex(0xf7dc8a),
+    picked: hex(0xffc526),
+    picked_ink: hex(0x0d1230),
+    link: hex(0x7d4600),
+    ..LIGHT
 };
 
 /// What a colour is for; the theme in use says which one that is.
@@ -100,6 +129,7 @@ pub const INK: Role = |colours| colours.ink;
 pub const INK_2: Role = |colours| colours.ink_2;
 pub const BOARD: Role = |colours| colours.board;
 pub const MARK: Role = |colours| colours.mark;
+pub const PICKED_INK: Role = |colours| colours.picked_ink;
 pub const BAD: Role = |colours| colours.bad;
 pub const LINK: Role = |colours| colours.link;
 pub const LIT: Role = |colours| colours.lit;
@@ -171,6 +201,7 @@ pub fn theme(colours: &Colours) -> Theme {
         all.background.strong = pair(colours.lit, colours.link);
         all.primary.base = pair(colours.lamp, colours.lamp_ink);
         all.primary.strong = pair(colours.lamp_hover, colours.mark);
+        all.secondary.base = pair(colours.picked, colours.picked_ink);
         all
     })
 }
@@ -189,6 +220,8 @@ fn of(theme: &Theme) -> Colours {
         board: back.weak.color,
         edge: back.weak.text,
         board_hover: back.neutral.color,
+        picked: all.secondary.base.color,
+        picked_ink: all.secondary.base.text,
         bad: back.neutral.text,
         lit: back.strong.color,
         link: back.strong.text,
@@ -252,6 +285,18 @@ pub fn main_button(theme: &Theme, status: button::Status) -> button::Style {
     }
 }
 
+/// The main button while the account picked plays: it cannot be pressed, but keeps the theme's colour.
+pub fn playing(theme: &Theme, _status: button::Status) -> button::Style {
+    let c = of(theme);
+    pressed(calm(&c), c.lamp_ink, edge(mix(c.edge, c.ink, 0.5), 1.0))
+}
+
+/// The lamp's colour, duller as far as the words on it allow.
+fn calm(c: &Colours) -> Color {
+    let mut steps = (0..=5).map(|step| mix(c.lamp, c.panel, 0.25 - 0.05 * step as f32));
+    steps.find(|fill| contrast(c.lamp_ink, *fill) >= 4.5).unwrap_or(c.lamp)
+}
+
 pub fn plain_button(theme: &Theme, status: button::Status) -> button::Style {
     let c = of(theme);
     match status {
@@ -302,7 +347,7 @@ pub fn tile(lit: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
         let c = of(theme);
         let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
         match (lit, hot) {
-            (true, _) => pressed(c.board, c.ink, edge(c.mark, 2.0)),
+            (true, _) => pressed(c.picked, c.picked_ink, edge(c.mark, 2.0)),
             (false, true) => pressed(c.panel, c.ink, edge(c.edge, 2.0)),
             (false, false) => pressed(c.panel, c.ink, edge(c.line, 1.0)),
         }
@@ -387,12 +432,23 @@ pub fn slide(theme: &Theme, status: slider::Status) -> slider::Style {
     }
 }
 
+/// The edge of what is picked where no thicker one says so.
+fn around(c: &Colours) -> Color {
+    if c.picked == c.board { c.line } else { c.picked }
+}
+
+/// An account that is picked and cannot be changed.
+pub fn picked(theme: &Theme) -> container::Style {
+    let c = of(theme);
+    container::Style { text_color: Some(c.picked_ink), ..painted(c.picked) }
+}
+
 /// A tab, lit when it is the one shown.
 pub fn tab(shown: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |theme, status| {
         let c = of(theme);
         match status {
-            _ if shown => pressed(c.board, c.ink, edge(c.line, 1.0)),
+            _ if shown => pressed(c.picked, c.picked_ink, edge(around(&c), 1.0)),
             button::Status::Hovered | button::Status::Pressed => {
                 pressed(Color::TRANSPARENT, c.ink, edge(c.line, 1.0))
             }
@@ -576,7 +632,7 @@ pub mod tests {
 
     #[test]
     fn a_theme_keeps_every_colour() {
-        for colours in [DARK, LIGHT] {
+        for colours in [DARK, LIGHT, YELLOW, YELLOW_LIGHT] {
             assert_eq!(of(&theme(&colours)), colours);
         }
     }
@@ -590,7 +646,8 @@ pub mod tests {
             ("link", c.link, &[c.ground, c.panel]),
             ("bad", c.bad, &[c.ground, c.panel]),
             ("mark", c.mark, &[c.ground, c.panel]),
-            ("lamp_ink", c.lamp_ink, &[c.lamp, c.lamp_hover]),
+            ("lamp_ink", c.lamp_ink, &[c.lamp, c.lamp_hover, calm(c)]),
+            ("picked_ink", c.picked_ink, &[c.picked]),
         ];
         for (name, ink, grounds) in words {
             for (at, ground) in grounds.iter().enumerate() {
@@ -610,6 +667,8 @@ pub mod tests {
     fn words_are_readable() {
         assert_readable(&DARK, "dark");
         assert_readable(&LIGHT, "light");
+        assert_readable(&YELLOW, "yellow");
+        assert_readable(&YELLOW_LIGHT, "yellow light");
     }
 
     #[test]

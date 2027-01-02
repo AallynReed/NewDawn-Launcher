@@ -10,7 +10,7 @@ use iced::{Alignment, Length, Size};
 
 use crate::account;
 use crate::account_view::{best_class, grouped, played};
-use crate::app::{Launcher, Message, Place};
+use crate::app::{Launcher, Leaver, Message, Place};
 use crate::faces::face;
 use crate::keys::{self, reach};
 use crate::look::{self, strong, words};
@@ -184,7 +184,11 @@ fn several(app: &Launcher) -> Option<Part<'_>> {
 }
 
 fn colour(one: &One) -> look::Role {
-    if one.banned { look::BAD } else { look::INK_2 }
+    match one {
+        One { lit: true, .. } => look::PICKED_INK,
+        One { banned: true, .. } => look::BAD,
+        _ => look::INK_2,
+    }
 }
 
 /// `one` as a line, with a face of the height `high`.
@@ -245,7 +249,7 @@ fn own<'a>(app: &'a Launcher, name: &'a str) -> Part<'a> {
     let revealed = app.revealed.contains(name);
     let login = revealed.then(|| words(name, 14.0, look::INK_2));
     let eye = eye(!revealed, Message::Reveal(name.to_owned()), true);
-    let out = link(t!("view.sign_out"), Message::SignOut(name.to_owned()));
+    let out = link(t!("view.sign_out"), Message::AskOut(Leaver::Account(name.to_owned())));
     row![].push(login).push(eye).push(out).spacing(10).align_y(Alignment::Center).into()
 }
 
@@ -606,6 +610,25 @@ mod tests {
     }
 
     #[test]
+    fn a_network_account_signs_out_after_a_yes() {
+        for (layout, name) in NEW.into_iter().chain([(Layout::Classic, "classic")]) {
+            let own = tempfile::tempdir().unwrap();
+            let mut launcher = with(own.path(), &["Anna", "Berta"]);
+            let _ = launcher.update(Message::Theme(crate::seasons::Pick::Automatic));
+            let _ = launcher.update(Message::Layout(layout));
+            for (answer, left) in [("No", 1), ("Yes", 0)] {
+                launcher.menu = matches!(layout, Layout::Bar | Layout::Cards);
+                press(&mut launcher, "Sign out", &format!("out-{name}-{answer}-0"));
+                assert_eq!(launcher.leaver, Some(Leaver::Network("first".into())), "{name}");
+                press(&mut launcher, answer, &format!("out-{name}-{answer}-1"));
+                assert_eq!(launcher.settings.networks.len(), left, "{name}");
+                assert_eq!(launcher.accounts().len(), 2 * left, "{name}");
+                assert!(launcher.leaver.is_none());
+            }
+        }
+    }
+
+    #[test]
     fn every_layout_says_how_many_have_the_launcher_open() {
         let own = tempfile::tempdir().unwrap();
         let mut launcher = with(own.path(), &["Anna", "Berta the Long-Named"]);
@@ -703,7 +726,7 @@ mod tests {
             "best_class": {"name": "Lunar Lancer", "level": 30}, "credits": 2500,
             "cubits": 1204000}}, {"name": "nw_1", "reached": {"mastery": 7}}]"#;
         let all = serde_json::from_str(all).unwrap();
-        let told = network::Message::Reached(server, all);
+        let told = network::Message::Reached(server, "first".into(), Ok(all));
         let _ = launcher.update(Message::Network(told));
         for words in ["41,840", "1,000", "Lunar Lancer, level 30", "1,204,000"] {
             assert!(sees(&launcher, words), "{words}");

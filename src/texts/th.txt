@@ -13,6 +13,10 @@ play = เล่น
 start_this_one_with_the_others = เริ่ม^บัญชีนี้^พร้อมกับ^บัญชีอื่น^ที่ติ๊กไว้
 together = พร้อมกัน
 sign_out = ออกจากระบบ
+are_you_sure = แน่ใจ^ไหม?
+about_signing_out = {name} จะ^ออกจากระบบ^ใน^ตัวเปิดเกม^นี้ ตัวละคร^ยัง^อยู่ หาก^ต้องการ^เล่น^ที่นี่^อีก ให้^เข้าสู่ระบบ^ใหม่
+yes = ใช่
+no = ไม่ใช่
 play_together = เริ่ม^พร้อมกัน {together} บัญชี
 arrange_the_windows = จัดเรียง^หน้าต่าง
 add_an_account = เพิ่มบัญชี
@@ -73,6 +77,7 @@ options = ตัวเลือก
 colours = สี
 text_size = ขนาดตัวอักษร
 automatic = อัตโนมัติ
+yellow = สีเหลือง
 none = ไม่มี
 theme = ธีม
 show_playing_on_on_discord = แสดง "กำลังเล่นที่ {name}" บน Discord
@@ -511,6 +516,7 @@ news = ข่าว
 patch_notes = บันทึกแพตช์
 nothing_to_show = ตอนนี้เซิร์ฟเวอร์^ไม่มีอะไร^จะแสดงที่นี่
 look_again = ดูอีกครั้ง
+still_being_worked_on = แท็บนี้ยังอยู่ระหว่างการพัฒนา ยังไม่ใช่แบบสุดท้ายและจะมีการเปลี่ยนแปลง
 
 [changes]
 updates = อัปเดต
