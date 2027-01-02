@@ -14,6 +14,8 @@ Set `LIBRETRV_SERVER` first to build one that opens with your server. Pushing a 
 LibreTRV-Launcher <version> <size> <SHA-256>
 ```
 
+The one for Linux is in `builds/launcher-linux.json`, and its line begins with `LibreTRV-Launcher-Linux`.
+
 ## Languages
 
 `src/texts` has one file for each language, `key = text` under the `[part]` of the window that shows it. Forms for one and for many are parted by `|`, and `^` in Thai is where a line may break. `cargo test` fails when a language lacks a text, has one too many, or fills in something else than the English one.

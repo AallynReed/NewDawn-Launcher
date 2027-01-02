@@ -18,7 +18,7 @@ On Linux, unpack `NewDawn-Launcher-linux-x86_64.tar.gz` and run `NewDawn-Launche
 
 - **Separate install:** never touches Glyph or Steam
 - **Checked files:** every download is verified, and damaged files can be repaired
-- **Automatic updates:** signed, for the launcher itself (Windows only)
+- **Automatic updates:** signed, for the launcher itself
 - **Always current:** looks for news and new game files every two minutes, or when you press Refresh
 - **Several accounts:** play them side by side
 - **Game files:** search what is in the game's archives and extract it

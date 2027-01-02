@@ -13,7 +13,7 @@ It needs no admin rights and keeps itself up to date.
 1. Install [umu-launcher](https://github.com/Open-Wine-Components/umu-launcher) or Wine, which the game runs in. Kept sign-ins also need a password store such as GNOME Keyring or KWallet.
 2. Unpack `NewDawn-Launcher-linux-x86_64.tar.gz`, run `NewDawn-Launcher` and press Install.
 
-Linux support is new. The launcher does not update itself there: download new versions from this page.
+Linux support is new. It keeps itself up to date there too.
 
 ## What it does
 
